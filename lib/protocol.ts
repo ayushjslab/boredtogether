@@ -1,0 +1,43 @@
+export const avatars = ["peach", "mint", "lilac", "sky", "gold", "rose"] as const;
+export type Avatar = typeof avatars[number];
+export const moods = ["Just bored", "Can't sleep", "Want to talk", "Working", "Curious", "Just chilling"] as const;
+export const objects = ["tree", "house", "bench", "rock", "flower", "creature"] as const;
+export type WorldObject = typeof objects[number];
+export const reactions = ["👋", "❤️", "😂", "👏", "✨"] as const;
+export type Reaction = typeof reactions[number];
+export type Guest = { id: string; name: string; avatar: Avatar; mood: string; country?: string };
+export type Person = Guest & { x: number; y: number; seat: number | null; typing: boolean };
+export type Message = { id: string; author: Guest; text: string; created: number; replyTo: string | null; reactions: Record<string, string[]> };
+export type Placement = { x: number; y: number; type: WorldObject };
+export type World = { date: string; placements: Placement[] };
+export type ActivityType = "mystery-button" | "crowd-control" | "collective-world" | "room-mystery" | "great-divide";
+export type Activity = { id: string; type: ActivityType; starts: number; ends: number; title: string; description: string; options: string[]; counts: number[]; selected?: number; joined: boolean; result?: string; step?: number; position?: number; placements?: Placement[]; clues?: string[]; revealed?: boolean; votesVisible: boolean; effect?: number };
+export type Topic = { id: string; text: string; votes: number; voted: boolean };
+export type RoomState = { environment: "day" | "night"; notes: {id:string;text:string}[]; topics: Topic[]; people: Person[]; messages: Message[]; bored: { votes: number; required: number; voted: boolean; cooldownUntil: number }; activity: Activity | null; world: World; nextEvent: number | null };
+export type Ack = (result: { ok: boolean; error?: string }) => void;
+export interface ClientEvents {
+  "note:submit": (text: string, ack: Ack) => void;
+  "topic:submit": (text: string, ack: Ack) => void;
+  "topic:vote": (id: string, ack: Ack) => void;
+  "chat:send": (data: { text: string; replyTo?: string }, ack: Ack) => void;
+  "chat:react": (data: { id: string; emoji: Reaction }, ack: Ack) => void;
+  "chat:typing": (typing: boolean) => void;
+  "user:block": (id: string, ack: Ack) => void;
+  "report:send": (data: { id: string; reason: string }, ack: Ack) => void;
+  "avatar:move": (data: { x: number; y: number; seat?: number | null }, ack: Ack) => void;
+  "avatar:update": (data: { name: string; avatar: Avatar; mood: string; country?:string }, ack: Ack) => void;
+  "avatar:gesture": (data: { emoji: Reaction; target?: string }, ack: Ack) => void;
+  "activity:solo": (type: ActivityType, ack: Ack) => void;
+  "presence:heartbeat": () => void;
+  "bored:toggle": (ack: Ack) => void;
+  "activity:join": (ack: Ack) => void;
+  "activity:action": (data: { option?: number; x?: number; y?: number; type?: WorldObject }, ack: Ack) => void;
+  "world:contribute": (data: Placement, ack: Ack) => void;
+}
+export interface ServerEvents {
+  "room:state": (state: RoomState) => void;
+  "room:notice": (text: string) => void;
+  "avatar:gesture": (data: { from: string; emoji: Reaction; target?: string }) => void;
+}
+export const threshold = (n: number) => Math.max(2, Math.ceil(n * 0.35));
+export const utcDay = (now = Date.now()) => new Date(now).toISOString().slice(0, 10);
