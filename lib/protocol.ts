@@ -7,7 +7,7 @@ export function roomCapacity(value?: string) {
 export const avatars = ["peach", "mint", "lilac", "sky", "gold", "rose"] as const;
 export type Avatar = typeof avatars[number];
 export const moods = ["Just bored", "Can't sleep", "Want to talk", "Working", "Curious", "Just chilling"] as const;
-export const objects = ["tree", "house", "bench", "rock", "flower", "creature"] as const;
+export const objects = ["tree", "house", "bench", "rock", "flower", "creature", "pond", "lantern", "mushroom", "path", "campfire", "fountain"] as const;
 export type WorldObject = typeof objects[number];
 export const reactions = ["👋", "❤️", "😂", "👏", "✨"] as const;
 export type Reaction = typeof reactions[number];
@@ -15,9 +15,9 @@ export type Guest = { id: string; name: string; avatar: Avatar; mood: string; co
 export type Person = Guest & { x: number; y: number; seat: number | null; typing: boolean };
 export type Message = { id: string; author: Guest; text: string; created: number; replyTo: string | null; reactions: Record<string, string[]> };
 export type Placement = { x: number; y: number; type: WorldObject };
-export type World = { date: string; placements: Placement[] };
+export type World = { date: string; placements: Placement[]; contributed?: boolean };
 export type ActivityType = "mystery-button" | "crowd-control" | "collective-world" | "room-mystery" | "great-divide";
-export type Activity = { id: string; type: ActivityType; starts: number; ends: number; title: string; description: string; options: string[]; counts: number[]; selected?: number; joined: boolean; result?: string; step?: number; position?: number; placements?: Placement[]; clues?: string[]; revealed?: boolean; votesVisible: boolean; effect?: number };
+export type Activity = { id: string; type: ActivityType; starts: number; ends: number; title: string; description: string; options: string[]; counts: number[]; selected?: number; joined: boolean; result?: string; step?: number; position?: number; crowd?: { level: number; key: boolean; escaped: boolean; feedback: string; roundEnds: number }; placementsRemaining?: number; placements?: Placement[]; clues?: string[]; revealed?: boolean; votesVisible: boolean; effect?: number };
 export type Topic = { id: string; text: string; votes: number; voted: boolean };
 export type RoomState = { capacity: number; environment: "day" | "night"; notes: {id:string;text:string}[]; topics: Topic[]; blocked: string[]; people: Person[]; messages: Message[]; bored: { votes: number; required: number; voted: boolean; cooldownUntil: number }; activity: Activity | null; world: World; nextEvent: number | null };
 export type Ack = (result: { ok: boolean; error?: string }) => void;

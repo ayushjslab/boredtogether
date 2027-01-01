@@ -8,7 +8,7 @@ import { useChatComposer } from "./useChatComposer";
 import { countryCodes } from "../lib/countries";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoomConnection, type RoomConnection } from "../lib/room-client";
-import { avatars, moods, reactions, ROOM_CAPACITY, ROOM_FULL, type Guest, type RoomState, type Ack, type ActivityType, type Avatar } from "../lib/protocol";
+import { avatars, moods, reactions, ROOM_CAPACITY, ROOM_FULL, type Guest, type RoomState, type Ack, type ActivityType, type Avatar, type Placement } from "../lib/protocol";
 import { CrowdStage } from "./CrowdStage";
 import { chooseUnused, icebreakers } from "../lib/icebreakers";
 import { CafeScene } from "./CafeScene";
@@ -17,6 +17,7 @@ import { PixelAvatar } from "./Pixel";
 import { WorldGrid } from "./WorldGrid";
 const activityTypes:ActivityType[]=["mystery-button","crowd-control","collective-world","room-mystery","great-divide"];
 const titles=["The Mystery Button","Crowd Control","Collective World","Room vs Mystery","The Great Divide"];
+const gamePreviews=[["✦","Reveal a café surprise","35 sec"],["↗","Help Pip escape","75 sec"],["✿","Build a miniature garden","90 sec"],["?","Solve a tiny mystery","2 min"],["◐","Pick between two worlds","45 sec"]];
 export function Lounge() {
  const [guest,setGuest]=useState<Guest|null>(null), [loaded,setLoaded]=useState(false), [consent,setConsent]=useState(false);
  const [room,setRoom]=useState<RoomState|null>(null), [status,setStatus]=useState("Connecting"), [notice,setNotice]=useState("");
@@ -105,6 +106,10 @@ export function Lounge() {
   if(!socket.current?.connected) {flash("Reconnect to continue");return;}
   fn(r=>{if(!r.ok)flash(r.error || "Action failed");});
  }
+ function placePiece(p:Placement,ack:Ack,collective=false) {
+  const s=socket.current;if(!s?.connected){ack({ok:false,error:"Reconnect to continue"});return;}
+  if(collective)s.emit("activity:action",p,ack);else s.emit("world:contribute",p,ack);
+ }
  const move=useCallback((x:number,y:number)=>{const s=socket.current;if(s?.connected) s.volatile.emit("avatar:move",{x,y},()=>{});},[]);
  function openProfile() {
   const p=room?.people.find(p=>p.id===guest?.id) || guest;
@@ -186,19 +191,20 @@ export function Lounge() {
       <progress value={room?.bored.votes || 0} max={room?.bored.required || 2}/></div>
       <button className="primary" disabled={!connected||!room||!!room.activity||now<(room.bored.cooldownUntil || 0)||room.people.length<2} onClick={()=>action(a=>socket.current!.emit("bored:toggle",a))}>{room?.bored.voted?"Withdraw vote":"I'm bored"}</button></div>
      {room?.activity ? <div className="current-activity">
-      <div className="eyebrow">{now<room.activity.starts?"Starting soon":"Now in the room"} · {Math.max(0,Math.ceil((room.activity.ends-now)/1000))}s left</div><h3>{room.activity.title}</h3><p>{room.activity.description}</p>
-      {room.activity.clues?.map((c,i)=><p className="clue" key={i}>Clue {i+1} · {c}</p>)}
-      {room.activity.type==="crowd-control"&&<CrowdStage position={room.activity.position}/>}
+      <div className="game-status"><span>{room.activity.result?"Finished":now<room.activity.starts?"Starting soon":"Playing now"}</span>{!room.activity.result&&<b>{Math.max(0,Math.ceil((room.activity.ends-now)/1000))}s left</b>}</div>{!room.activity.result&&<progress className="world-progress" aria-label="Activity time remaining" max={Math.max(1,room.activity.ends-room.activity.starts)} value={Math.max(0,room.activity.ends-Math.max(now,room.activity.starts))}/>}<h3>{room.activity.title}</h3><p>{room.activity.description}</p>
+      {room.activity.type==="room-mystery"&&<div className="mystery-clues">{[0,1,2].map(i=><p className={"clue "+(room.activity?.clues?.[i]?"":"clue-locked")} key={i}><strong>Clue {i+1}</strong> · {room.activity?.clues?.[i]??`Unlocks in ${Math.max(0,Math.ceil(((room.activity?.starts??now)+i*40000-now)/1000))}s`}</p>)}</div>}
+      {room.activity.type==="crowd-control"&&<CrowdStage activity={room.activity} now={now}/>}
       {room.activity.result ? <p className="result">{room.activity.result}</p> : !room.activity.joined ?
        <button className="secondary" onClick={()=>action(a=>socket.current!.emit("activity:join",a))}>Join activity</button> :
-       room.activity.type==="collective-world" ? <WorldGrid placements={room.activity.placements || []} onPlace={p=>action(a=>socket.current!.emit("activity:action",p,a))}/> :
-       <div className="option-row">{room.activity.options.map((o,i)=><button key={o} className={(room.activity?.selected===i?"selected ":"")+(room.activity?.type==="mystery-button"?"mystery-"+i:"")} disabled={now<(room.activity?.starts || 0) || (room.activity?.type==="room-mystery" && !room.activity?.revealed)}
-        onClick={()=>action(a=>socket.current!.emit("activity:action",{option:i},a))}>{o}{room.activity?.votesVisible?" · "+room.activity.counts[i]:""}</button>)}</div>}
-      {room.activity.result&&room.activity.type==="collective-world"&&<a className="secondary" download="collective-world.svg" href={"data:image/svg+xml;charset=utf-8,"+encodeURIComponent((requireWorldSvg)(room.activity.placements || []))}>Save creation</a>}
+       room.activity.type==="collective-world" ? <WorldGrid key={room.activity.id} seed={room.activity.id} placements={room.activity.placements || []} remaining={room.activity.placementsRemaining??1} disabled={!connected||now<room.activity.starts} onPlace={(p,ack)=>placePiece(p,ack,true)}/> :
+       <div className={"option-row game-options "+room.activity.type}>{room.activity.options.map((o,i)=><button key={o} className={(room.activity?.selected===i?"selected ":"")+(room.activity?.type==="mystery-button"?"mystery-"+i:"")} disabled={!connected||now<(room.activity?.starts || 0) || (room.activity?.type==="room-mystery" && !room.activity?.revealed)}
+        onClick={()=>action(a=>socket.current!.emit("activity:action",{option:i},a))}>{room.activity?.type==="mystery-button"&&<span className="mystery-symbol" aria-hidden>?</span>}<span>{o}</span>{room.activity?.votesVisible&&<small>{room.activity.type==="great-divide"?`${Math.round((room.activity.counts[i]??0)/Math.max(1,room.activity.counts.reduce((a,b)=>a+b,0))*100)}%`:`${room.activity.counts[i]} vote${room.activity.counts[i]===1?"":"s"}`}</small>}{room.activity?.type==="great-divide"&&room.activity.votesVisible&&<progress aria-label={o+" votes"} value={room.activity.counts[i]} max={Math.max(1,room.activity.counts.reduce((a,b)=>a+b,0))}/>}</button>)}</div>}
+      {room.activity.result&&room.activity.type==="great-divide"&&<div className="divide-result">{room.activity.options.map((o,i)=><div key={o}><div className="world-meta"><strong>{o}</strong><span>{room.activity!.counts[i]} votes · {Math.round(room.activity!.counts[i]/Math.max(1,room.activity!.counts.reduce((a,b)=>a+b,0))*100)}%</span></div><progress className="world-progress" value={room.activity!.counts[i]} max={Math.max(1,room.activity!.counts.reduce((a,b)=>a+b,0))}/></div>)}</div>}
+      {room.activity.result&&room.activity.type==="collective-world"&&<WorldGrid seed={room.activity.id} placements={room.activity.placements||[]} readOnly/>}
       <small>Participation is optional.</small>
      </div> : room?.people.length===1 ? <div className="solo-row"><p>You're the first one here. Try a solo activity.</p>
-      <select value={solo} onChange={e=>setSolo(e.target.value as ActivityType)}>{activityTypes.map((t,i)=><option key={t} value={t}>{titles[i]}</option>)}</select>
-      <button className="secondary" onClick={()=>action(a=>socket.current!.emit("activity:solo",solo,a))}>Start</button></div> : null}
+      <div className="solo-games" aria-label="Choose a solo activity">{activityTypes.map((t,i)=><button key={t} aria-pressed={solo===t} className={solo===t?"selected":""} onClick={()=>setSolo(t)}><span className="solo-icon" aria-hidden>{gamePreviews[i][0]}</span><span><strong>{titles[i]}</strong><small>{gamePreviews[i][1]} · {gamePreviews[i][2]}</small></span></button>)}</div>
+      <button className="primary solo-start" disabled={!connected||now<(room.bored.cooldownUntil||0)} onClick={()=>action(a=>socket.current!.emit("activity:solo",solo,a))}>{now<(room.bored.cooldownUntil||0)?`Next game in ${Math.ceil((room.bored.cooldownUntil-now)/1000)}s`:"Start activity →"}</button></div> : null}
      {room?.nextEvent&&<p className="muted">Next scheduled event · {new Date(room.nextEvent).toLocaleString()}</p>}
      {room?.people.length===1&&!room.activity&&<div className="cold-start"><button className="secondary" onClick={invite}>Invite a friend</button><button className="secondary" onClick={()=>setTab("world")}>Build today's world</button><button className="secondary" onClick={()=>setTab("guestbook")}>Leave a note</button></div>}
     </section> : tab==="guestbook" ? <section className="activity-panel"><div className="eyebrow">For future visitors</div><h2>Guestbook</h2>
@@ -213,7 +219,7 @@ export function Lounge() {
        <input placeholder="Suggest a topic…" aria-label="Suggest a topic" maxLength={120} value={topic} onChange={e=>setTopic(e.target.value)}/><button className="secondary" disabled={topic.trim().length<5}>Post</button>
       </form><small>Topics are public and expire after two hours.</small>
     </section> : <section className="activity-panel"><div className="eyebrow">UTC daily creation</div><h2>Build today's world</h2>
-      <p>Everyone can add one object per day.</p>{room&&<WorldGrid placements={room.world.placements} onPlace={p=>action(a=>socket.current!.emit("world:contribute",p,a))}/>}
+      <p>Add one piece to the shared world each day. It resets at midnight UTC.</p>{room&&<WorldGrid key={room.world.date} seed={room.world.date} placements={room.world.placements} remaining={room.world.contributed?0:1} daily disabled={!connected} onPlace={(p,ack)=>placePiece(p,ack)}/>}
     </section>}
    </section>
    <section className="chat-panel" aria-label={chatTab==="public"?"Public chat":"Friends and private chat"}>
@@ -283,4 +289,4 @@ export function Lounge() {
   </dialog>}
  </main>;
 }
-import { worldSvg as requireWorldSvg } from "../lib/world-art";
+

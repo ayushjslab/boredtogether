@@ -85,8 +85,9 @@ try{
   await wait(()=>!a.state.messages.some(m=>m.id===sample.id)&&!b.state.messages.some(m=>m.id===sample.id));
   const reports=await (await mf.dispatchFetch(origin+"/api/admin/reports",{headers:admin})).json();
   assert.ok(reports.reports.some(r=>r.messageId===sample.id&&r.evidence.text==="moderation sample"));
-  assert.equal((await emit(a,"world:contribute",{x:1,y:1,type:"tree"})).ok,true);
-  await wait(()=>b.state.world.placements.length===1);
+  assert.equal((await emit(a,"world:contribute",{x:1,y:1,type:"pond"})).ok,true);
+  await wait(()=>b.state.world.placements.length===1&&a.state.world.contributed===true);
+  assert.equal(b.state.world.contributed,false);assert.equal(b.state.world.placements[0].type,"pond");
   assert.equal((await emit(a,"world:contribute",{x:2,y:2,type:"flower"})).ok,false);
   const votes=await Promise.all([emit(a,"bored:toggle"),emit(b,"bored:toggle")]);assert(votes.every(v=>v.ok));
   await wait(()=>a.state.activity?.id===b.state.activity?.id&&a.state.activity?.id);
@@ -95,7 +96,7 @@ try{
   await mf.dispose();
   mf=makeRuntime();await mf.ready;
   const again=await guest(c);
-  assert.equal(again.id,a.id);assert(again.state.messages.some(m=>m.text==="hello from Cloudflare"));assert.equal(again.state.world.placements.length,1);
+  assert.equal(again.id,a.id);assert(again.state.messages.some(m=>m.text==="hello from Cloudflare"));assert.equal(again.state.world.placements.length,1);assert.equal(again.state.world.contributed,true);
   assert.ok(!again.state.messages.some(m=>m.text==="moderation sample"));
   assert.equal((await social(again,undefined,b.id)).body.messages[0].ciphertext,ciphertext);
   assert.equal((await social(again,{action:"block",target:b.id})).status,200);

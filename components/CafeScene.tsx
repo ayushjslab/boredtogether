@@ -75,6 +75,9 @@ export function CafeScene({people=[], self, onMove, preview=false,effect,environ
  </svg>
  {effect!==undefined&&<div className={"scene-effect effect-"+effect} aria-hidden="true">
   {(effect===0||effect===4)&&Array.from({length:18},(_,i)=><span key={i} style={{left:((i*37)%97)+"%",top:((i*23)%82)+"%",animationDelay:(i%5)*.2+"s"}}>✦</span>)}
+  {effect===5&&Array.from({length:8},(_,i)=><span key={i} style={{left:(i*13+3)+"%",top:(12+i%3*17)+"%",animationDelay:(i%4)*.3+"s"}}>▣</span>)}
+  {effect===6&&Array.from({length:16},(_,i)=><span className="rain-drop" key={i} style={{left:((i*31)%97)+"%",top:((i*17)%65)+"%",animationDelay:(i%5)*.2+"s"}}>╎</span>)}
+  {effect===7&&Array.from({length:14},(_,i)=><span className="firefly" key={i} style={{left:((i*41)%95)+"%",top:((i*19)%80)+"%",animationDelay:(i%6)*.3+"s"}}>·</span>)}
   {effect===1&&<span className="effect-symbol">☾</span>}{effect===2&&<span className="effect-symbol">✈</span>}
  </div>}
  {people.map(p=><div key={p.id} className="scene-person" style={{left:p.x*100+"%",top:p.y*100+"%"}}>

@@ -76,13 +76,15 @@ function publishState() {
       messages: member.blocks.size ? recent.filter(m => !member.blocks.has(m.author.id)) : recent,
       bored: { votes: engine.voteCount(), required, voted: engine.voting(id), cooldownUntil: engine.cooldownUntil },
       activity: engine.view(id, now),
-      world: currentWorld,
+      world: {...currentWorld,contributed:worldContributors.has(id)},
       nextEvent
     };
     member.socket.emit("room:state", state);
   }
 }
 let currentWorld = await store.world(utcDay());
+let worldContributors = new Set(await store.worldContributors(currentWorld.date));
+async function refreshWorld(day:string) { currentWorld=await store.world(day); worldContributors=new Set(await store.worldContributors(day)); }
 function nextScheduled(now: number) {
   // Optional recurring UTC hour, shared by all viewers.
   const raw = config.eventHour;
@@ -211,8 +213,10 @@ function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
     });
   });
   socket.on("world:contribute",(data,ack)=>guarded("world",4,60000,placementSchema,data,ack,async p=>{
-    if (!await store.place(utcDay(),id,p)) throw new Error("You already contributed today or that square is occupied");
-    currentWorld = await store.world(utcDay());
+    const today=utcDay();
+    if(currentWorld.date!==today) await refreshWorld(today);
+    if (!await store.place(today,id,p)) throw new Error("You already contributed today or that square is occupied");
+    await refreshWorld(today);
   }));
   socket.on("presence:heartbeat", ()=>{ if (members.get(id)===member) member.seen=Date.now(); });
   socket.on("disconnect",()=>{
@@ -248,7 +252,7 @@ function tick() {
       if (active().size>=2) engine.start(scheduledType as ActivityType,now);
       scheduled=nextScheduled(now); changed=true;
     }
-    if (utcDay(now)!==day) { day=utcDay(now); await store.archive(day); currentWorld=await store.world(day); publicNotes=(await store.notes("approved")).map(({id,text})=>({id,text})); changed=true; }
+    if (utcDay(now)!==day) { day=utcDay(now); await store.archive(day); await refreshWorld(day); publicNotes=(await store.notes("approved")).map(({id,text})=>({id,text})); changed=true; }
     if (now-lastMaintenance>3600000) {
       await store.prune(); messages=await store.messages(); rate.prune(); lastMaintenance=now;
     }

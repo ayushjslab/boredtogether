@@ -26,6 +26,10 @@ test("desktop and mobile guests share chat, votes and daily world",async({browse
   await a.getByRole("button",{name:/Amber/}).click();
   await b.getByRole("tab",{name:"Daily world"}).click();
   await b.getByRole("button",{name:"Place tree at row 1, column 1",exact:true}).click();
+  await expect(b.getByRole("button",{name:"Place piece",exact:true})).toBeEnabled();
+  await b.getByRole("button",{name:"Place piece",exact:true}).click();
+  await expect(b.getByText("You're part of today's world!",{exact:true})).toBeVisible();
+  await expect(b.getByRole("link",{name:/Save world artwork/})).toBeVisible();
   await a.getByRole("tab",{name:"Daily world"}).click();
   await expect(a.getByRole("button",{name:"Place tree at row 1, column 1",exact:true})).toBeDisabled();
   const widths=await b.evaluate(()=>({scroll:document.documentElement.scrollWidth,viewport:window.innerWidth}));

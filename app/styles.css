@@ -438,3 +438,51 @@ input:not([type=checkbox]),select,textarea{border:1px solid #cfc1b2;border-radiu
  .lounge-shell[data-view=chat][data-keyboard=open] .chat-panel>.message-scroll{min-height:50px}
  .lounge-shell[data-view=chat][data-keyboard=open] .friends-panel[data-conversation=open] .private-scroll{min-height:40px}
 }
+
+/* The room's miniature world — every sprite aligns with a plot. */
+.world-editor{display:grid;gap:10px;min-width:0}
+.world-meta,.world-controls{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.world-meta{font-size:13px;color:var(--muted)}
+.world-meta strong,.world-controls strong{color:var(--ink)}
+.world-progress{width:100%;height:5px;accent-color:#719779}
+.world-image{aspect-ratio:480/264;border:2px solid #abae88;border-radius:12px}
+.world-cells button{border:1px solid #455b4630;min-width:0;min-height:0;display:grid;place-items:center;position:relative}
+.world-cells button:disabled{opacity:1}
+.world-cells button.world-selected{box-shadow:inset 0 0 0 2px #5c4776;background:#fff3c58f}
+.world-ghost{width:83.333%;height:90.9%;opacity:.75;image-rendering:pixelated;pointer-events:none}
+.world-editor .object-picker{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;margin:0}
+.world-editor .object-picker button{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0;gap:2px;padding:5px 2px;font-size:10px;line-height:1.15;text-align:center;min-height:58px}
+.object-picker img{width:32px;height:32px;image-rendering:pixelated}
+.world-controls strong,.world-controls small{display:block;line-height:1.4}
+.world-controls strong{font-size:13px}.world-controls small{font-size:12px}
+.world-controls .primary{white-space:nowrap;font-size:13px;padding:10px 12px}
+.world-save{justify-self:start;font-size:12px;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
+@media(max-width:420px){.world-editor .object-picker{grid-template-columns:repeat(4,minmax(0,1fr))}.world-controls{align-items:flex-start}.world-controls .primary{min-height:44px}}
+.game-status{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:12px}
+.game-status b{color:var(--plum);font-variant-numeric:tabular-nums}
+.current-activity h3{margin:9px 0 4px}
+.current-activity .game-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.current-activity .game-options button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:9px;font-size:13px;min-height:54px;white-space:normal;text-transform:none}
+.current-activity .game-options button.selected{outline:2px solid #7c608b;outline-offset:-2px}
+.current-activity .mystery-button{grid-template-columns:repeat(3,minmax(0,1fr))}
+.mystery-symbol{font:bold 28px Georgia,serif;line-height:1.15;color:#49354f}
+.game-options progress{width:100%;height:7px;accent-color:#8f799e}
+.mystery-clues .clue{margin:6px 0;padding:8px 10px}.mystery-clues .clue-locked{border-style:dashed;opacity:.65}
+.crowd-game{margin:12px 0;display:grid;gap:6px}
+.crowd-game .crowd-stage{aspect-ratio:320/100;margin:0}
+.crowd-game .crowd-pip{top:auto;bottom:27%;display:flex}
+.crowd-feedback{font-size:12px;color:var(--plum);background:#efe7dd;padding:8px 10px;border-radius:8px;min-height:34px}
+.scene-effect .rain-drop{color:#bde1ef;animation:rain-drop 1.8s linear infinite}
+.scene-effect .firefly{color:#e1ff9c;text-shadow:0 0 8px #e1ff9c;font-size:35px}
+@keyframes rain-drop{0%{transform:translateY(-20px);opacity:0}30%{opacity:.8}100%{transform:translateY(52px);opacity:0}}
+@media(prefers-reduced-motion:reduce){.scene-effect .rain-drop,.scene-effect .firefly{animation:none}}
+.solo-games{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.solo-games button{text-align:left;display:flex;align-items:center;gap:8px;margin:0;padding:10px 9px;border:1px solid var(--line);border-radius:10px;min-height:64px;background:var(--surface)}
+.solo-games button.selected{background:#eee3f3;border-color:#9275a1}
+.solo-games strong,.solo-games small{display:block;line-height:1.3}
+.solo-games strong{font-size:12px}.solo-games small{font-size:11px;margin-top:3px}
+.solo-icon{display:grid;place-items:center;flex:none;width:30px;height:30px;color:#6a517c;background:#e8dded;border-radius:8px;font-size:20px;font-weight:bold}
+.solo-start{width:100%;margin-top:10px!important}
+.divide-result{display:grid;gap:9px;margin:10px 0}
+@media(max-width:380px){.solo-games{grid-template-columns:1fr}.world-editor .object-picker{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.current-activity .world-cells button,.current-activity .object-picker button,.current-activity .world-controls button{margin:0}

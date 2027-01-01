@@ -125,7 +125,7 @@ export class LoungeRoom {
       if(path==="/api/world.svg"&&method==="GET"){
         const day=url.searchParams.get("day")||utcDay();
         if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||day>utcDay())return json({error:"Invalid date"},400);
-        return new Response(worldSvg((await this.store.world(day)).placements),{headers:{"Content-Type":"image/svg+xml","Cache-Control":day<utcDay()?"public, max-age=86400":"no-store","Content-Security-Policy":"default-src 'none'; sandbox",...securityHeaders}});
+        return new Response(worldSvg((await this.store.world(day)).placements,day),{headers:{"Content-Type":"image/svg+xml","Cache-Control":day<utcDay()?"public, max-age=86400":"no-store","Content-Security-Policy":"default-src 'none'; sandbox",...securityHeaders}});
       }
       if(path.startsWith("/api/admin/")){
         if(!this.rate.allow("admin:"+clientIP(req),60,60000))return json({error:"Too many requests"},429);

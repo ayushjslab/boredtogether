@@ -64,6 +64,7 @@ export class SqliteStore implements Store {
   async reports() { return this.rows<Report>("SELECT body FROM reports WHERE status='open' AND created>? ORDER BY created DESC LIMIT 100",Date.now()-30*86400000); }
   async resolve(id:string) { this.sql.exec("UPDATE reports SET status='resolved' WHERE id=?",id); }
   async world(day:string):Promise<World> { return {date:day,placements:this.records<Placement>("SELECT x,y,type FROM worlds WHERE day=? ORDER BY y,x",day)}; }
+  async worldContributors(day:string):Promise<string[]> { return this.records<{guest_id:string}>("SELECT guest_id FROM worlds WHERE day=?",day).map(v=>v.guest_id); }
   async place(day:string,id:string,p:Placement) { return this.records<{x:number}>("INSERT OR IGNORE INTO worlds(day,guest_id,x,y,type) VALUES(?,?,?,?,?) RETURNING x",day,id,p.x,p.y,p.type).length>0; }
   async archive(_day:string) { /* Prior UTC dates are immutable archives, with no copy required. */ }
   async gallery() { return this.records<{day:string}>("SELECT DISTINCT day FROM worlds WHERE day<? ORDER BY day DESC LIMIT 60",new Date().toISOString().slice(0,10)).map(v=>v.day); }

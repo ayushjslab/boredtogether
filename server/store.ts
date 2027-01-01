@@ -28,6 +28,7 @@ export interface Store extends SocialStore {
   reports(): Promise<Report[]>;
   resolve(id: string): Promise<void>;
   world(day: string): Promise<World>;
+  worldContributors(day: string): Promise<string[]>;
   place(day: string, id: string, p: Placement): Promise<boolean>;
   archive(day: string): Promise<void>;
   gallery(): Promise<string[]>;
@@ -75,6 +76,7 @@ export class MemoryStore implements Store {
   async reports() { return this.rs.filter(r => r.status === "open").slice(-100).reverse(); }
   async resolve(id: string) { const r = this.rs.find(x => x.id === id); if (r) r.status = "resolved"; }
   async world(day: string) { return { date: day, placements: (this.worlds.get(day) ?? []).map(({x,y,type}) => ({x,y,type})) }; }
+  async worldContributors(day: string) { return (this.worlds.get(day) ?? []).map(v=>v.guest); }
   async place(day: string, id: string, p: Placement) {
     const a = this.worlds.get(day) ?? [];
     if (a.some(v => v.guest === id || (v.x === p.x && v.y === p.y))) return false;
@@ -142,6 +144,7 @@ export class PgStore implements Store {
     const r = await this.pool.query("SELECT x,y,type FROM world_objects WHERE day=$1 ORDER BY y,x", [day]);
     return { date: day, placements: r.rows as Placement[] };
   }
+  async worldContributors(day: string): Promise<string[]> { return (await this.pool.query("SELECT guest_id FROM world_objects WHERE day=$1",[day])).rows.map(v=>v.guest_id); }
   async place(day: string, id: string, p: Placement) {
     await this.pool.query("INSERT INTO world_days(day) VALUES($1) ON CONFLICT DO NOTHING", [day]);
     const r = await this.pool.query("INSERT INTO world_objects(day,guest_id,x,y,type) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING x", [day,id,p.x,p.y,p.type]);

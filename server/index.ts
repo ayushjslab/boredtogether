@@ -130,7 +130,7 @@ const http = createServer(async (req,res) => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day > utcDay()) return json(res,400,{error:"Invalid date"});
       const w = await store.world(day);
       res.writeHead(200,{"Content-Type":"image/svg+xml","Cache-Control":day < utcDay() ? "public, max-age=86400" : "no-store","Content-Security-Policy":"default-src 'none'; sandbox"});
-      return res.end(worldSvg(w.placements));
+      return res.end(worldSvg(w.placements,day));
     }
     if (url.pathname === "/api/admin/notes" && req.method === "GET") {
       if (!adminOK(req)) return json(res,401,{error:"Unauthorized"});
