@@ -1,0 +1,63 @@
+import type { SqlStorage } from "@cloudflare/workers-types";
+import type { Guest, Message, Placement, World } from "../lib/protocol";
+import type { Store, Report, Note } from "../server/store";
+
+export class SqliteStore implements Store {
+  constructor(private sql: SqlStorage) {
+    sql.exec(`CREATE TABLE IF NOT EXISTS guests (id TEXT PRIMARY KEY, name TEXT NOT NULL, avatar TEXT NOT NULL, mood TEXT NOT NULL, country TEXT, banned_until INTEGER DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS visits (guest_id TEXT NOT NULL, day TEXT NOT NULL, country TEXT, seconds INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(guest_id,day));
+    CREATE TABLE IF NOT EXISTS blocks (guest_id TEXT NOT NULL, target_id TEXT NOT NULL, PRIMARY KEY(guest_id,target_id));
+    CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, created INTEGER NOT NULL, body TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS messages_created ON messages(created);
+    CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, status TEXT NOT NULL, created INTEGER NOT NULL, body TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS notes_created ON notes(created);
+    CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, status TEXT NOT NULL, created INTEGER NOT NULL, body TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS reports_created ON reports(created);
+    CREATE TABLE IF NOT EXISTS worlds (day TEXT NOT NULL, guest_id TEXT NOT NULL, x INTEGER NOT NULL, y INTEGER NOT NULL, type TEXT NOT NULL, PRIMARY KEY(day,x,y), UNIQUE(day,guest_id));
+    CREATE TABLE IF NOT EXISTS results (id TEXT PRIMARY KEY, type TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, result TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS results_end ON results(end);`);
+  }
+  private records<T>(query: string,...args: (string|number|null)[]): T[] {
+    return this.sql.exec(query,...args).toArray() as unknown as T[];
+  }
+  private rows<T>(query:string,...args:(string|number|null)[]):T[] {
+    return this.records<{body:string}>(query,...args).map(r=>JSON.parse(r.body) as T);
+  }
+  async guest(id:string) { return this.records<Guest>("SELECT id,name,avatar,mood,country FROM guests WHERE id=?",id)[0] ?? null; }
+  async saveGuest(g:Guest) { this.sql.exec("INSERT INTO guests(id,name,avatar,mood,country) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,avatar=excluded.avatar,mood=excluded.mood,country=excluded.country",g.id,g.name,g.avatar,g.mood,g.country || null); }
+  async banned(id:string) { return !!this.records<{banned:number}>("SELECT banned_until>? AS banned FROM guests WHERE id=?",Date.now(),id)[0]?.banned; }
+  async ban(id:string,until:number) { this.sql.exec("UPDATE guests SET banned_until=? WHERE id=?",until,id); }
+  async visit(id:string,day:string) { this.sql.exec("INSERT INTO visits(guest_id,day,country) SELECT id,?,country FROM guests WHERE id=? ON CONFLICT(guest_id,day) DO UPDATE SET country=excluded.country",day,id); }
+  async addTime(id:string,day:string,seconds:number) { this.sql.exec("UPDATE visits SET seconds=seconds+? WHERE guest_id=? AND day=?",seconds,id,day); }
+  async block(id:string,target:string) { this.sql.exec("INSERT OR IGNORE INTO blocks VALUES(?,?)",id,target); }
+  async blocks(id:string) { return this.records<{target_id:string}>("SELECT target_id FROM blocks WHERE guest_id=?",id).map(r=>r.target_id); }
+  async messages() { return this.rows<Message>("SELECT body FROM messages WHERE created>? ORDER BY created DESC LIMIT 100",Date.now()-86400000).reverse(); }
+  async message(m:Message) { this.sql.exec("INSERT INTO messages VALUES(?,?,?)",m.id,m.created,JSON.stringify(m)); }
+  async react(m:Message) { this.sql.exec("UPDATE messages SET body=? WHERE id=?",JSON.stringify(m),m.id); }
+  async addNote(n:Note) { this.sql.exec("INSERT INTO notes VALUES(?,?,?,?)",n.id,n.status,n.created,JSON.stringify(n)); }
+  async notes(status:string) { return this.rows<Note>("SELECT body FROM notes WHERE status=? AND created>? ORDER BY created DESC LIMIT 100",status,Date.now()-7*86400000).map(n=>({...n,status})); }
+  async reviewNote(id:string,status:string) { this.sql.exec("UPDATE notes SET status=? WHERE id=?",status,id); }
+  async report(r:Report) { this.sql.exec("INSERT INTO reports VALUES(?,?,?,?)",r.id,r.status,r.created,JSON.stringify(r)); }
+  async reports() { return this.rows<Report>("SELECT body FROM reports WHERE status='open' AND created>? ORDER BY created DESC LIMIT 100",Date.now()-30*86400000); }
+  async resolve(id:string) { this.sql.exec("UPDATE reports SET status='resolved' WHERE id=?",id); }
+  async world(day:string):Promise<World> { return {date:day,placements:this.records<Placement>("SELECT x,y,type FROM worlds WHERE day=? ORDER BY y,x",day)}; }
+  async place(day:string,id:string,p:Placement) { return this.records<{x:number}>("INSERT OR IGNORE INTO worlds(day,guest_id,x,y,type) VALUES(?,?,?,?,?) RETURNING x",day,id,p.x,p.y,p.type).length>0; }
+  async archive(_day:string) { /* Prior UTC dates are immutable archives, with no copy required. */ }
+  async gallery() { return this.records<{day:string}>("SELECT DISTINCT day FROM worlds WHERE day<? ORDER BY day DESC LIMIT 60",new Date().toISOString().slice(0,10)).map(v=>v.day); }
+  async result(id:string,type:string,start:number,end:number,result:string) { this.sql.exec("INSERT OR IGNORE INTO results VALUES(?,?,?,?,?)",id,type,start,end,result); }
+  async stats(day:string) {
+    const start=Date.parse(day+"T00:00:00Z");
+    const v=this.records<{visitors:number;seconds:number}>("SELECT count(*) AS visitors,coalesce(sum(seconds),0) AS seconds FROM visits WHERE day=?",day)[0];
+    const contributions=this.records<{n:number}>("SELECT count(*) AS n FROM worlds WHERE day=?",day)[0].n;
+    const activities=this.records<{n:number}>("SELECT count(*) AS n FROM results WHERE end>=? AND end<?",start,start+86400000)[0].n;
+    const countries=this.records<{code:string;visitors:number}>("SELECT country AS code,count(*) AS visitors FROM visits WHERE day=? AND country IS NOT NULL AND country<>'' GROUP BY country HAVING count(*)>=5 ORDER BY visitors DESC",day);
+    return {...v,contributions,activities,countries};
+  }
+  async prune() {
+    const now=Date.now();
+    this.sql.exec("DELETE FROM messages WHERE created<?",now-86400000);
+    this.sql.exec("DELETE FROM reports WHERE created<?",now-30*86400000);
+    this.sql.exec("DELETE FROM notes WHERE created<?",now-7*86400000);
+  }
+  async close() {}
+}

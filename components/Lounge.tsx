@@ -1,8 +1,8 @@
 "use client";
 import { countryCodes } from "../lib/countries";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { io, type Socket } from "socket.io-client";
-import { avatars, moods, reactions, type Guest, type RoomState, type ClientEvents, type ServerEvents, type Ack, type ActivityType, type Avatar } from "../lib/protocol";
+import { createRoomConnection, type RoomConnection } from "../lib/room-client";
+import { avatars, moods, reactions, type Guest, type RoomState, type Ack, type ActivityType, type Avatar } from "../lib/protocol";
 import { CrowdStage } from "./CrowdStage";
 import { CafeScene } from "./CafeScene";
 import { Consent } from "./Consent";
@@ -13,7 +13,7 @@ const titles=["The Mystery Button","Crowd Control","Collective World","Room vs M
 export function Lounge() {
  const [guest,setGuest]=useState<Guest|null>(null), [loaded,setLoaded]=useState(false), [consent,setConsent]=useState(false);
  const [room,setRoom]=useState<RoomState|null>(null), [status,setStatus]=useState("Connecting"), [notice,setNotice]=useState("");
- const socket=useRef<Socket<ServerEvents,ClientEvents>|null>(null);
+ const socket=useRef<RoomConnection|null>(null);
  const [draft,setDraft]=useState(""), [reply,setReply]=useState<string|null>(null), [unread,setUnread]=useState(false);
  const [country,setCountry]=useState("");
  const [profileOpen,setProfileOpen]=useState(false), [name,setName]=useState(""), [avatar,setAvatar]=useState<Avatar>("peach"), [mood,setMood]=useState("");
@@ -29,7 +29,7 @@ export function Lounge() {
  },[]);
  useEffect(()=>{
   if(!guest?.id) return;
-  const s:Socket<ServerEvents,ClientEvents>=io({autoConnect:false}); socket.current=s;
+  const s=createRoomConnection(); socket.current=s;
   s.on("connect",()=>{setStatus("Connected");s.emit("presence:heartbeat");});
   s.on("disconnect",()=>setStatus("Disconnected"));
   s.on("connect_error",e=>{setStatus("Connection failed");flash(e.message);});

@@ -1,5 +1,7 @@
 # Deployment and costs
 
+For the Cloudflare Workers / SQLite Durable Object target, see [Cloudflare deployment](cloudflare.md). The remainder of this guide covers the original Node/PostgreSQL target.
+
 ## Recommended initial deployment
 
 Use one persistent Render Web Service for the custom Node server and one managed PostgreSQL database. Render documents WebSocket support on web services. Keep the service at one instance because the room coordinator is in memory.

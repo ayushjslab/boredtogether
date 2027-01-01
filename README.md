@@ -46,6 +46,9 @@ The PostgreSQL test writes test data. Never point it at production. The browser 
 
 ## Deploy
 
+For Cloudflare Workers with SQLite-backed Durable Objects, see [Cloudflare deployment](docs/cloudflare.md). Builds use `npm run build:cloudflare` and `npx wrangler deploy`. This target requires no external database.
+
+
 Use a single persistent Node web service and managed PostgreSQL. Render supports inbound WebSockets. Deploy from the repository as a Render **Web Service**, with build command `npm ci && npm run build` and start command `npm run migrate && npm start`. Alternatively build the included Dockerfile. Configure the secrets and HTTPS origin as described in [deployment](docs/deployment.md).
 
 The app uses a custom Node HTTP server. Do not deploy this unchanged as a standard Vercel Next.js function. See [architecture](docs/architecture.md) for the single-instance boundary and a future scaling path.
