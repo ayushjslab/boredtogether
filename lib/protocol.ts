@@ -1,3 +1,9 @@
+export const ROOM_CAPACITY = 40;
+export const ROOM_FULL = "The café is full. Please try again when a seat opens.";
+export function roomCapacity(value?: string) {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 2 ? Math.min(n, ROOM_CAPACITY) : ROOM_CAPACITY;
+}
 export const avatars = ["peach", "mint", "lilac", "sky", "gold", "rose"] as const;
 export type Avatar = typeof avatars[number];
 export const moods = ["Just bored", "Can't sleep", "Want to talk", "Working", "Curious", "Just chilling"] as const;
@@ -13,7 +19,7 @@ export type World = { date: string; placements: Placement[] };
 export type ActivityType = "mystery-button" | "crowd-control" | "collective-world" | "room-mystery" | "great-divide";
 export type Activity = { id: string; type: ActivityType; starts: number; ends: number; title: string; description: string; options: string[]; counts: number[]; selected?: number; joined: boolean; result?: string; step?: number; position?: number; placements?: Placement[]; clues?: string[]; revealed?: boolean; votesVisible: boolean; effect?: number };
 export type Topic = { id: string; text: string; votes: number; voted: boolean };
-export type RoomState = { environment: "day" | "night"; notes: {id:string;text:string}[]; topics: Topic[]; people: Person[]; messages: Message[]; bored: { votes: number; required: number; voted: boolean; cooldownUntil: number }; activity: Activity | null; world: World; nextEvent: number | null };
+export type RoomState = { capacity: number; environment: "day" | "night"; notes: {id:string;text:string}[]; topics: Topic[]; people: Person[]; messages: Message[]; bored: { votes: number; required: number; voted: boolean; cooldownUntil: number }; activity: Activity | null; world: World; nextEvent: number | null };
 export type Ack = (result: { ok: boolean; error?: string }) => void;
 export interface ClientEvents {
   "note:submit": (text: string, ack: Ack) => void;

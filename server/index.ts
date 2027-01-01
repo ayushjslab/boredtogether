@@ -5,7 +5,7 @@ import nextEnv from "@next/env";
 const { loadEnvConfig } = nextEnv;
 import { Server } from "socket.io";
 import { z } from "zod";
-import { avatars, utcDay, type Guest, type ClientEvents, type ServerEvents } from "../lib/protocol";
+import { avatars, utcDay, roomCapacity, ROOM_FULL, type Guest, type ClientEvents, type ServerEvents } from "../lib/protocol";
 import { idSchema } from "../lib/validation";
 import { worldSvg } from "../lib/world-art";
 import { readSession, signSession, cookieToken, sessionCookie } from "./session";
@@ -25,7 +25,7 @@ if (production && (!origin || !origin.startsWith("https://") || secret.length < 
 const store: Store = process.env.DATABASE_URL ? new PgStore(process.env.DATABASE_URL) : new MemoryStore();
 const rate = new RateLimiter();
 const cooldown = Number(process.env.ACTIVITY_COOLDOWN_MS || 30000);
-const capacity = Number(process.env.MAX_PARTICIPANTS || 100);
+const capacity = roomCapacity(process.env.MAX_PARTICIPANTS);
 if (!Number.isFinite(cooldown) || cooldown < 0 || !Number.isInteger(capacity) || capacity < 2) throw new Error("Invalid room configuration");
 const scheduledType = process.env.EVENT_ACTIVITY || "great-divide";
 if (!Object.hasOwn(definitions, scheduledType)) throw new Error("Invalid EVENT_ACTIVITY");
@@ -69,7 +69,7 @@ const http = createServer(async (req,res) => {
     const url = new URL(req.url || "/", "http://localhost");
     if (url.pathname.startsWith("/api/admin/") && !rate.allow("admin:"+ip(req),60,60000)) return json(res,429,{error:"Too many requests"});
     if (url.pathname === "/api/status" && req.method === "GET") {
-      return json(res,200,{ online:room.active().size });
+      return json(res,200,{ online:room.active().size, capacity, full:!room.available(), canJoin:room.available(readSession(cookieToken(req),secret)) });
     }
     if (url.pathname === "/api/session" && req.method === "GET") {
       const id = readSession(cookieToken(req),secret);
@@ -84,6 +84,7 @@ const http = createServer(async (req,res) => {
       const existingId = readSession(cookieToken(req),secret);
       let guest = existingId ? await store.guest(existingId) : null;
       if (guest && await store.banned(guest.id)) return json(res,403,{error:"This guest is temporarily suspended"});
+      if (!room.available(guest?.id)) return json(res,503,{error:ROOM_FULL});
       if (!guest) {
         const names = ["Moss","Pebble","Cedar","Cloud","Maple","Dusk","Fern","Puddle"];
         guest = { id:randomUUID(), name:names[randomInt(names.length)] + " " + randomInt(100,1000), avatar:avatars[randomInt(avatars.length)], mood:"" };
@@ -143,7 +144,7 @@ io.use(async (socket, done) => {
     if (!id || await store.banned(id)) return done(new Error("Session required"));
     const guest = await store.guest(id);
     if (!guest) return done(new Error("Session required"));
-    if (room.memberCount() >= capacity && !room.hasMember(id)) return done(new Error("Lounge is full"));
+    if (!room.available(id)) return done(new Error(ROOM_FULL));
     socket.data.guest = guest;
     socket.data.blocks = await store.blocks(id);
     done();

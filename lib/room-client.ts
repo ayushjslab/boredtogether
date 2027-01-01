@@ -1,5 +1,6 @@
 "use client";
 import { io } from "socket.io-client";
+import { ROOM_FULL } from "./protocol";
 import type { ClientEvents, ServerEvents, Ack } from "./protocol";
 
 interface LifecycleEvents {
@@ -80,10 +81,19 @@ class NativeRoomConnection implements RoomConnection {
         if(typeof m.event==="string"&&Array.isArray(m.args))this.dispatch(m.event,...m.args);
       }catch{/* Ignore malformed frames. */}
     };
-    ws.onerror=()=>{if(this.ws===ws)this.dispatch("connect_error",new Error("Could not connect to the lounge"));};
-    ws.onclose=e=>{
+    ws.onerror=()=>{/* The close handler checks capacity before showing an error. */};
+    ws.onclose=async e=>{
       if(this.ws!==ws)return;this.ws=null;this.failPending();this.dispatch("disconnect");
-      if(!this.stopped&&e.code!==4001){this.retry=setTimeout(()=>this.connect(),this.delay);this.delay=Math.min(15000,this.delay*2);}
+      if(this.stopped||e.code===4001)return;
+      let full=false;
+      try {
+        const response=await fetch("/api/status",{cache:"no-store",signal:AbortSignal.timeout(4000)});
+        if(response.ok){const state=await response.json();full=state.canJoin===false;}
+      }catch{/* Network may still be offline. */}
+      if(this.stopped||this.ws)return;
+      this.dispatch("connect_error",new Error(full?ROOM_FULL:"Could not connect to the lounge"));
+      this.retry=setTimeout(()=>this.connect(),full?15000:this.delay);
+      this.delay=Math.min(15000,this.delay*2);
     };
   }
   emit<E extends keyof ClientEvents>(event:E,...params:Parameters<ClientEvents[E]>){

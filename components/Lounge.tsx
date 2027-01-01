@@ -3,7 +3,7 @@ import { useChatComposer } from "./useChatComposer";
 import { countryCodes } from "../lib/countries";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoomConnection, type RoomConnection } from "../lib/room-client";
-import { avatars, moods, reactions, type Guest, type RoomState, type Ack, type ActivityType, type Avatar } from "../lib/protocol";
+import { avatars, moods, reactions, ROOM_CAPACITY, ROOM_FULL, type Guest, type RoomState, type Ack, type ActivityType, type Avatar } from "../lib/protocol";
 import { CrowdStage } from "./CrowdStage";
 import { CafeScene } from "./CafeScene";
 import { Consent } from "./Consent";
@@ -16,7 +16,12 @@ export function Lounge() {
  const [room,setRoom]=useState<RoomState|null>(null), [status,setStatus]=useState("Connecting"), [notice,setNotice]=useState("");
  const socket=useRef<RoomConnection|null>(null);
  const [unread,setUnread]=useState(false);
+ const [mobileView,setMobileView]=useState<"chat"|"lounge"|"activities">("chat");
+ const [roomFull,setRoomFull]=useState(false);
+ const [shareLabel,setShareLabel]=useState("Invite");
+ const [now,setNow]=useState(Date.now());
  const [country,setCountry]=useState("");
+ const profileDialog=useRef<HTMLDialogElement>(null);
  const [profileOpen,setProfileOpen]=useState(false), [name,setName]=useState(""), [avatar,setAvatar]=useState<Avatar>("peach"), [mood,setMood]=useState("");
  const [topic,setTopic]=useState(""), [note,setNote]=useState("");
  const [tab,setTab]=useState<"activity"|"world"|"topics"|"guestbook">("activity"), [solo,setSolo]=useState<ActivityType>("mystery-button");
@@ -25,10 +30,32 @@ export function Lounge() {
  const flash=useCallback((s:string)=>{setNotice(s); if(noticeTimer.current) clearTimeout(noticeTimer.current); noticeTimer.current=setTimeout(()=>setNotice(""),3500);},[]);
  const { draft, reply, setReply, sending, send, typing } = useChatComposer(socket, flash);
  const connected = status === "Connected";
+ useEffect(()=>{
+  if(!profileOpen)return;
+  const dialog=profileDialog.current;
+  dialog?.showModal();
+  return ()=>dialog?.close();
+ },[profileOpen]);
+ useEffect(()=>{
+   const viewport=window.visualViewport;
+   if(!viewport)return;
+   const resize=()=>document.documentElement.style.setProperty("--visible-height", viewport.height+"px");
+   resize();viewport.addEventListener("resize",resize);
+   return ()=>{viewport.removeEventListener("resize",resize);document.documentElement.style.removeProperty("--visible-height");};
+ },[]);
+ useEffect(()=>{
+   const timer=setInterval(()=>setNow(Date.now()),1000);
+   return ()=>clearInterval(timer);
+ },[]);
+ useEffect(()=>{
+   if(mobileView==="chat" && scroll.current && (nearBottom.current || unread)){
+     scroll.current.scrollTop=scroll.current.scrollHeight;setUnread(false);
+   }
+ },[mobileView]);
  useEffect(() => () => { if (noticeTimer.current) clearTimeout(noticeTimer.current); }, []);
  useEffect(()=>{
   let live=true;
-  fetch("/api/session",{cache:"no-store"}).then(r=>r.json()).then(d=>{if(live){setGuest(d.guest);setConsent(!d.guest);}}).catch(()=>{if(live)setConsent(true);}).finally(()=>{if(live)setLoaded(true);});
+  fetch("/api/session",{cache:"no-store"}).then(r=>r.json()).then(d=>{if(live){setGuest(d.guest || null);setConsent(!d.guest);}}).catch(()=>{if(live)setConsent(true);}).finally(()=>{if(live)setLoaded(true);});
   return ()=>{live=false;};
  },[]);
  useEffect(()=>{
@@ -36,20 +63,22 @@ export function Lounge() {
   const s=createRoomConnection(); socket.current=s;
   s.on("connect",()=>{setStatus("Connecting");s.emit("presence:heartbeat");});
   s.on("disconnect",()=>setStatus("Disconnected"));
-  s.on("connect_error",e=>{setStatus("Connection failed");flash(e.message);});
-  s.on("room:state",state=>{setRoom(state);setStatus("Connected");});
-  s.on("room:notice",flash);
+  s.on("connect_error",e=>{setRoomFull(e.message===ROOM_FULL);setStatus(e.message===ROOM_FULL?"Café full":"Connection failed");});
+  s.on("room:state",state=>{setRoom(state);setStatus("Connected");setRoomFull(false);});
+  s.on("room:notice",message=>{if(message===ROOM_FULL){setRoomFull(true);setStatus("Café full");}else flash(message);});
   s.on("avatar:gesture",d=>{if(d.from!==guest.id) flash("Someone sent "+d.emoji);});
   s.connect();
   const beat=setInterval(()=>{if(s.connected)s.emit("presence:heartbeat");},20000);
   const online=()=>{if(!s.connected)s.connect();};
+  const resume=()=>{if(document.visibilityState==="visible"&&s.connected)s.emit("presence:heartbeat");};
   window.addEventListener("online",online);
-  return ()=>{clearInterval(beat);window.removeEventListener("online",online);socket.current=null;s.disconnect();};
+  document.addEventListener("visibilitychange",resume);
+  return ()=>{clearInterval(beat);window.removeEventListener("online",online);document.removeEventListener("visibilitychange",resume);socket.current=null;s.disconnect();};
  },[guest?.id,flash]);
  useEffect(()=>{
   const id=room?.messages.at(-1)?.id || "";
   if(id && id!==lastMessage.current) {
-   if(nearBottom.current) { if(scroll.current) scroll.current.scrollTop=scroll.current.scrollHeight; }
+   if(nearBottom.current && scroll.current?.clientHeight) { scroll.current.scrollTop=scroll.current.scrollHeight; }
    else setUnread(true);
   }
   lastMessage.current=id;
@@ -63,24 +92,41 @@ export function Lounge() {
   const p=room?.people.find(p=>p.id===guest?.id) || guest;
   if(p){setName(p.name);setAvatar(p.avatar);setMood(p.mood);setCountry(guest?.country || "");setProfileOpen(true);}
  }
+ async function invite(){
+  const url=window.location.origin+"/";
+  try {
+    if(navigator.share) {await navigator.share({title:"Bored Together",text:"Come hang out with me",url});return;}
+    await navigator.clipboard.writeText(url);setShareLabel("Copied!");setTimeout(()=>setShareLabel("Invite"),2500);flash("Invite link copied");
+  } catch(e) {if(!(e instanceof DOMException && e.name==="AbortError"))window.prompt("Copy the lounge link",url);}
+ }
  const me=room?.people.find(p=>p.id===guest?.id);
  const typists = room?.people.filter(p => p.id !== guest?.id && p.typing).map(p => p.name) ?? [];
  if(!loaded) return <main className="page-shell"><p>Opening the café…</p></main>;
  if(!guest) return <main className="page-shell empty-lounge"><h1>Come into the café.</h1><button className="primary" onClick={()=>setConsent(true)}>Enter the lounge →</button>
   {consent&&<Consent onClose={()=>setConsent(false)} onEnter={g=>{setGuest(g);setConsent(false);}}/>}</main>;
- return <main className="lounge-shell">
-  <div className="lounge-heading"><div><div className="eyebrow">The shared space</div><h1>The café lounge</h1></div>
-   <div className="heading-tools"><span className="live-count"><i className={"live-dot "+(status!=="Connected"?"offline":"")}/>{connected ? (room?.people.length ?? 0)+" here" : status}</span>
-   <button className="secondary" onClick={openProfile}><PixelAvatar avatar={me?.avatar || guest.avatar} size={25}/> Your guest</button></div></div>
-  {!connected && status!=="Connecting" && <div className="connection-banner" role="status">Chat is paused. Your draft is still here. <button onClick={()=>socket.current?.connect()}>Reconnect</button></div>}
+ return <main className="lounge-shell" data-view={mobileView}>
+  <div className="lounge-heading"><div><h1>The café lounge</h1></div>
+   <div className="heading-tools"><span className="live-count"><i className={"live-dot "+(status!=="Connected"?"offline":"")}/>{connected ? (room?.people.length ?? 0)+" / "+(room?.capacity ?? ROOM_CAPACITY)+" here" : status}</span>
+   <button className="secondary invite-button" onClick={invite} aria-label="Invite a friend">{shareLabel}</button>
+   <button className="secondary profile-button" onClick={openProfile} aria-label="Your guest"><PixelAvatar avatar={me?.avatar || guest.avatar} size={25}/> Your guest</button></div></div>
+  {!connected && status!=="Connecting" && <div className="connection-banner" role="status">{roomFull?ROOM_FULL:"Chat is paused. Your draft is still here."} <button onClick={()=>socket.current?.connect()}>Reconnect</button></div>}
   {notice&&<div className="toast" role="status">{notice}</div>}
+  <nav className="mobile-room-nav" aria-label="Room navigation">
+   <button aria-pressed={mobileView==="chat"} onClick={()=>setMobileView("chat")}>Chat{unread&&mobileView!=="chat"&&<i className="nav-dot"/>}</button>
+   <button aria-pressed={mobileView==="lounge"} onClick={()=>setMobileView("lounge")}>Lounge</button>
+   <button aria-pressed={mobileView==="activities"} onClick={()=>setMobileView("activities")}>Activities{room?.activity&&!room.activity.result&&<i className="nav-dot"/>}</button>
+  </nav>
   <div className="lounge-layout">
    <section className="lounge-left" aria-label="Shared lounge">
     <div className="scene-frame"><CafeScene people={room?.people || []} self={guest.id} onMove={move} effect={room?.activity?.effect} environment={room?.environment}/></div>
-    <div className="scene-tools"><span>Click the floor to move · arrow keys work too</span>
+    <div className="scene-tools"><span>Tap the floor to move · arrow keys work too</span>
      <details><summary>Seats</summary><div className="seat-list">{Array.from({length:6},(_,i)=><button key={i} disabled={room?.people.some(p=>p.seat===i&&p.id!==guest.id)} onClick={()=>action(a=>socket.current!.emit("avatar:move",{x:.13+i*.145,y:.64,seat:i},a))}>Seat {i+1}</button>)}</div></details>
      <div className="gesture-row">{reactions.map(e=><button key={e} aria-label={"Send "+e} onClick={()=>action(a=>socket.current!.emit("avatar:gesture",{emoji:e},a))}>{e}</button>)}</div>
     </div>
+    <details className="guest-roster">
+     <summary><span>Who's here</span><span>{room?.people.length ?? 0} / {room?.capacity ?? ROOM_CAPACITY} <span aria-hidden="true">⌄</span></span></summary>
+     <ul>{room?.people.map(person=><li key={person.id}><PixelAvatar avatar={person.avatar} size={28}/><span>{person.name}{person.id===guest.id&&<small> · you</small>}{person.mood&&<small className="roster-mood">{person.mood}</small>}</span>{person.id!==guest.id&&<button className="secondary" aria-label={"Wave at "+person.name} onClick={()=>action(a=>socket.current!.emit("avatar:gesture",{emoji:"👋",target:person.id},a))}>👋</button>}</li>)}</ul>
+    </details>
     <div className="panel-tabs" role="tablist" aria-label="Room panels">
      <button role="tab" aria-selected={tab==="activity"} onClick={()=>setTab("activity")}>Activities</button>
      <button role="tab" aria-selected={tab==="world"} onClick={()=>setTab("world")}>Daily world</button>
@@ -91,15 +137,15 @@ export function Lounge() {
      <div className="bored-row"><div><div className="eyebrow">Room pulse</div><h2>I'm bored</h2>
       <p>{room?.bored.votes || 0} / {room?.bored.required || 2} votes to start something.</p>
       <progress value={room?.bored.votes || 0} max={room?.bored.required || 2}/></div>
-      <button className="primary" disabled={!room||!!room.activity||Date.now()<(room.bored.cooldownUntil || 0)||room.people.length<2} onClick={()=>action(a=>socket.current!.emit("bored:toggle",a))}>{room?.bored.voted?"Withdraw vote":"I'm bored"}</button></div>
+      <button className="primary" disabled={!connected||!room||!!room.activity||now<(room.bored.cooldownUntil || 0)||room.people.length<2} onClick={()=>action(a=>socket.current!.emit("bored:toggle",a))}>{room?.bored.voted?"Withdraw vote":"I'm bored"}</button></div>
      {room?.activity ? <div className="current-activity">
-      <div className="eyebrow">{Date.now()<room.activity.starts?"Starting soon":"Now in the room"} · {Math.max(0,Math.ceil((room.activity.ends-Date.now())/1000))}s left</div><h3>{room.activity.title}</h3><p>{room.activity.description}</p>
+      <div className="eyebrow">{now<room.activity.starts?"Starting soon":"Now in the room"} · {Math.max(0,Math.ceil((room.activity.ends-now)/1000))}s left</div><h3>{room.activity.title}</h3><p>{room.activity.description}</p>
       {room.activity.clues?.map((c,i)=><p className="clue" key={i}>Clue {i+1} · {c}</p>)}
       {room.activity.type==="crowd-control"&&<CrowdStage position={room.activity.position}/>}
       {room.activity.result ? <p className="result">{room.activity.result}</p> : !room.activity.joined ?
        <button className="secondary" onClick={()=>action(a=>socket.current!.emit("activity:join",a))}>Join activity</button> :
        room.activity.type==="collective-world" ? <WorldGrid placements={room.activity.placements || []} onPlace={p=>action(a=>socket.current!.emit("activity:action",p,a))}/> :
-       <div className="option-row">{room.activity.options.map((o,i)=><button key={o} className={(room.activity?.selected===i?"selected ":"")+(room.activity?.type==="mystery-button"?"mystery-"+i:"")} disabled={Date.now()<(room.activity?.starts || 0) || (room.activity?.type==="room-mystery" && !room.activity?.revealed)}
+       <div className="option-row">{room.activity.options.map((o,i)=><button key={o} className={(room.activity?.selected===i?"selected ":"")+(room.activity?.type==="mystery-button"?"mystery-"+i:"")} disabled={now<(room.activity?.starts || 0) || (room.activity?.type==="room-mystery" && !room.activity?.revealed)}
         onClick={()=>action(a=>socket.current!.emit("activity:action",{option:i},a))}>{o}{room.activity?.votesVisible?" · "+room.activity.counts[i]:""}</button>)}</div>}
       {room.activity.result&&room.activity.type==="collective-world"&&<a className="secondary" download="collective-world.svg" href={"data:image/svg+xml;charset=utf-8,"+encodeURIComponent((requireWorldSvg)(room.activity.placements || []))}>Save creation</a>}
       <small>Participation is optional.</small>
@@ -107,10 +153,7 @@ export function Lounge() {
       <select value={solo} onChange={e=>setSolo(e.target.value as ActivityType)}>{activityTypes.map((t,i)=><option key={t} value={t}>{titles[i]}</option>)}</select>
       <button className="secondary" onClick={()=>action(a=>socket.current!.emit("activity:solo",solo,a))}>Start</button></div> : null}
      {room?.nextEvent&&<p className="muted">Next scheduled event · {new Date(room.nextEvent).toLocaleString()}</p>}
-     {room?.people.length===1&&!room.activity&&<div className="cold-start"><button className="secondary" onClick={async()=>{
-       const url=window.location.origin+"/lounge";
-       try { await navigator.clipboard.writeText(url);flash("Lounge link copied"); } catch { window.prompt("Copy the lounge link",url); }
-      }}>Copy invite link</button><a href="https://neal.fun/" target="_blank" rel="noreferrer">Explore Neal.fun ↗</a><a href="https://www.zooniverse.org/" target="_blank" rel="noreferrer">Explore Zooniverse ↗</a></div>}
+     {room?.people.length===1&&!room.activity&&<div className="cold-start"><button className="secondary" onClick={invite}>Invite a friend</button><button className="secondary" onClick={()=>setTab("world")}>Build today's world</button><button className="secondary" onClick={()=>setTab("guestbook")}>Leave a note</button></div>}
     </section> : tab==="guestbook" ? <section className="activity-panel"><div className="eyebrow">For future visitors</div><h2>Guestbook</h2>
       {room?.notes.length ? room.notes.map(n=><p className="clue" key={n.id}>{n.text}</p>) : <p>No approved notes yet.</p>}
       <form className="compose" onSubmit={e=>{e.preventDefault();action(a=>socket.current!.emit("note:submit",note,r=>{if(r.ok){setNote(current=>current===note?"":current);flash("Sent for moderator review");}a(r);}));}}>
@@ -130,7 +173,7 @@ export function Lounge() {
     <div className="chat-title"><h2>Public chat</h2><span className="live-count"><i className={connected ? "live-dot" : "live-dot offline"}/>{connected ? "Live" : status==="Connecting" ? "Joining…" : "Offline"}</span></div>
     <p className="chat-disclaimer">Messages are visible to everyone in the lounge.</p>
     <div className="message-scroll" role="log" aria-label="Chat history" aria-relevant="additions" ref={scroll} onScroll={()=>{const el=scroll.current;if(!el)return;nearBottom.current=el.scrollHeight-el.scrollTop-el.clientHeight<45;if(nearBottom.current)setUnread(false);}}>
-     {connected&&!room?.messages.length&&<div className="chat-empty">The chat is quiet.<br/>Say the first hello.</div>}
+     {connected&&!room?.messages.length&&<div className="chat-empty"><PixelAvatar avatar="lilac" size={42}/><strong>{room?.people.length===1?"You have the café to yourself.":"The chat is quiet."}</strong><span>Say hello, or invite someone to hang out.</span><button className="secondary" onClick={invite}>Invite a friend</button></div>}
      {room?.messages.map(m=><article className="message" key={m.id}>
       <PixelAvatar avatar={m.author.avatar} size={30}/><div className="message-body">
        <div className="message-meta"><strong>{m.author.name}</strong><time>{new Date(m.created).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}</time></div>
@@ -138,7 +181,7 @@ export function Lounge() {
        <p>{m.text.split(/(@[\p{L}\p{N}_-]+)/u).map((t,i)=>t.startsWith("@")?<b className="mention" key={i}>{t}</b>:t)}</p>
        <div className="message-actions">
         {reactions.filter(e=>m.reactions[e]?.length).map(e=><button key={e} onClick={()=>action(a=>socket.current!.emit("chat:react",{id:m.id,emoji:e},a))}>{e} {m.reactions[e].length}</button>)}
-        <details><summary aria-label={"Actions for "+m.author.name}>•••</summary><div className="message-menu">
+        <details><summary aria-label={"Actions for "+m.author.name}>···</summary><div className="message-menu">
          <button onClick={event=>{
           event.currentTarget.closest("details")?.removeAttribute("open");
           setReply(m.id);
@@ -147,7 +190,7 @@ export function Lounge() {
          {reactions.map(e=><button key={e} onClick={()=>action(a=>socket.current!.emit("chat:react",{id:m.id,emoji:e},a))}>{e}</button>)}
          {m.author.id!==guest.id&&<><button onClick={()=>action(a=>socket.current!.emit("avatar:gesture",{emoji:"👋",target:m.author.id},a))}>Wave</button>
           <button onClick={()=>action(a=>socket.current!.emit("user:block",m.author.id,a))}>Block</button>
-          <button onClick={()=>{const reason=window.prompt("Why are you reporting this message?");if(reason)action(a=>socket.current!.emit("report:send",{id:m.id,reason},a));}}>Report</button></>}
+          <button onClick={()=>{const reason=window.prompt("Why are you reporting this message?");if(reason)action(a=>socket.current!.emit("report:send",{id:m.id,reason},r=>{if(r.ok)flash("Report sent for review");a(r);}));}}>Report</button></>}
         </div></details>
        </div>
       </div>
@@ -165,15 +208,16 @@ export function Lounge() {
     </form>
    </section>
   </div>
-  {profileOpen&&<div className="modal-overlay" onClick={()=>setProfileOpen(false)}><section className="profile-modal" role="dialog" aria-modal="true" aria-label="Your guest" onClick={e=>e.stopPropagation()}>
-   <div className="dialog-head"><h2>Your guest</h2><button className="icon-button" onClick={()=>setProfileOpen(false)}>×</button></div>
+  {profileOpen&&<dialog ref={profileDialog} className="profile-modal" aria-label="Your guest" onCancel={()=>setProfileOpen(false)}>
+   <div className="dialog-head"><h2>Your guest</h2><button className="icon-button" aria-label="Close guest settings" onClick={()=>setProfileOpen(false)}>×</button></div>
    <label>Nickname<input value={name} maxLength={20} onChange={e=>setName(e.target.value)}/></label>
    <div className="avatar-picker">{avatars.map(a=><button key={a} aria-label={a+" avatar"} aria-pressed={avatar===a} className={avatar===a?"selected":""} onClick={()=>setAvatar(a)}><PixelAvatar avatar={a} size={36}/></button>)}</div>
    <label>Mood<select value={mood} onChange={e=>setMood(e.target.value)}><option value="">No mood</option>{moods.map(m=><option key={m}>{m}</option>)}</select></label>
    <label>Country (optional, aggregate only)<select value={country} onChange={e=>setCountry(e.target.value)}><option value="">Prefer not to say</option>
     {countryCodes.map(c=><option key={c} value={c}>{new Intl.DisplayNames(["en"],{type:"region"}).of(c) || c}</option>)}</select></label>
-   <button className="primary wide" onClick={()=>action(a=>socket.current!.emit("avatar:update",{name,avatar,mood,country},r=>{if(r.ok){setProfileOpen(false);setGuest(g=>g?{...g,country}:g);}a(r);}))}>Save guest</button>
-  </section></div>}
+   <button className="primary wide" disabled={!connected} onClick={()=>action(a=>socket.current!.emit("avatar:update",{name,avatar,mood,country},r=>{if(r.ok){setProfileOpen(false);setGuest(g=>g?{...g,name,avatar,mood,country}:g);}a(r);}))}>Save guest</button>
+   {notice&&<p role="status" className="error">{notice}</p>}
+  </dialog>}
  </main>;
 }
 import { worldSvg as requireWorldSvg } from "../lib/world-art";

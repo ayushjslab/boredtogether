@@ -4,7 +4,7 @@ import { z } from "zod";
 
 const count = z.number().int().nonnegative();
 const schemas = {
-  status: z.object({ online: count }),
+  status: z.object({ online: count, capacity: count.optional(), full: z.boolean().optional(), canJoin: z.boolean().optional() }),
   gallery: z.object({ days: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)) }),
   stats: z.object({
     visitors: count, contributions: count, activities: count, seconds: count,

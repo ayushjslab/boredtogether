@@ -53,3 +53,30 @@ test("a replacement connection invalidates an action waiting on storage", async 
   assert.deepEqual((await store.messages()).map(m => m.text), ["New tab"]);
   second.disconnect();
 });
+
+test("the 40 guest limit rejects overflow and releases a seat without counting duplicate tabs", async () => {
+  const store = new MemoryStore();
+  const room = await createRoom(store, {capacity: 40, cooldown: 0});
+  const users = Array.from({length: 41}, () => ({id:randomUUID(),name:"Guest",avatar:"mint" as const,mood:""}));
+  const peers = users.map(() => new Peer());
+  // Admission is synchronous in the authoritative room, including simultaneous upgrades.
+  await Promise.all(users.map((guest,i) => Promise.resolve().then(()=>room.connect(peers[i],guest,[]))));
+  assert.equal(room.memberCount(),40);
+  assert.equal(room.active().size,40);
+  assert.equal(peers[40].connected,false);
+  assert.equal(room.available(),false);
+  assert.equal(room.available(users[0].id),true);
+  const replacement = new Peer();
+  room.connect(replacement,users[0],[]);
+  assert.equal(peers[0].connected,false);
+  assert.equal(room.memberCount(),40);
+  peers[1].disconnect();
+  assert.equal(room.available(),true);
+  const admitted = new Peer();
+  room.connect(admitted,users[40],[]);
+  assert.equal(admitted.connected,true);
+  assert.equal(room.memberCount(),40);
+  for(const p of [...peers,replacement,admitted]) if(p.connected)p.disconnect();
+  assert.equal(room.memberCount(),0);
+  await room.shutdown();
+});

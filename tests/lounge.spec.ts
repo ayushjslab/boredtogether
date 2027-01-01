@@ -14,11 +14,12 @@ test("desktop and mobile guests share chat, votes and daily world",async({browse
    await expect(p).toHaveURL(/\/lounge/);
    await expect(p.getByText("Live",{exact:true})).toBeVisible();
   }
-  await expect(a.getByText("2 here")).toBeVisible();
+  await expect(a.getByText("2 / 40 here")).toBeVisible();
   await a.getByRole("textbox",{name:"Chat message"}).fill("Hello from desktop");
   await a.getByRole("button",{name:"Send",exact:true}).click();
   await expect(b.getByText("Hello from desktop")).toBeVisible();
   await a.getByRole("button",{name:"I'm bored",exact:true}).click();
+  await b.getByRole("navigation",{name:"Room navigation"}).getByRole("button",{name:"Activities"}).click();
   await b.getByRole("button",{name:"I'm bored",exact:true}).click();
   await expect(a.getByRole("heading",{name:"The Mystery Button"})).toBeVisible();
   await a.getByRole("button",{name:"Join activity"}).click();
@@ -101,4 +102,32 @@ test("mobile gallery recovers from failed and malformed responses without losing
   await expect(page.getByRole("link", {name: "Visit the lounge"})).toBeVisible();
   await expect(page.getByRole("region", {name: "Room summary"})).toContainText("Minutes together");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test("phone navigation keeps chat, invite, and activities usable without overflow", async ({browser}) => {
+ const context=await browser.newContext({viewport:{width:320,height:640},isMobile:true,hasTouch:true});
+ const page=await context.newPage();
+ try {
+  await page.goto("/lounge");
+  await page.getByLabel("I am 18 or older.").check();
+  await page.getByLabel(/I accept the/).check();
+  await page.getByRole("dialog").getByRole("button",{name:"Enter the lounge"}).click();
+  await expect(page.getByRole("textbox",{name:"Chat message"})).toBeVisible();
+  await expect(page.getByText("Live",{exact:true})).toBeVisible();
+  const nav=page.getByRole("navigation",{name:"Room navigation"});
+  await expect(nav.getByRole("button",{name:"Chat"})).toHaveAttribute("aria-pressed","true");
+  await page.getByRole("textbox",{name:"Chat message"}).fill("My unsent mobile draft");
+  await nav.getByRole("button",{name:"Lounge"}).click();
+  await expect(page.getByRole("img",{name:/pixel art café/})).toBeVisible();
+  await nav.getByRole("button",{name:"Activities"}).click();
+  await expect(page.getByRole("heading",{name:"I'm bored"})).toBeVisible();
+  await expect(page.getByRole("link",{name:/Neal|Zooniverse/i})).toHaveCount(0);
+  await page.getByRole("tab",{name:"Daily world"}).click();
+  await expect(page.getByRole("heading",{name:"Build today's world"})).toBeVisible();
+  await nav.getByRole("button",{name:"Chat"}).click();
+  await expect(page.getByRole("textbox",{name:"Chat message"})).toHaveValue("My unsent mobile draft");
+  await page.setViewportSize({width:320,height:380});
+  await expect(page.getByRole("button",{name:"Send",exact:true})).toBeInViewport();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+ } finally {await context.close();}
 });

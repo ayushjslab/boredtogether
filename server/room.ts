@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { objects, threshold, utcDay, type Guest, type Person, type Message, type RoomState, type ClientEvents, type ServerEvents, type ActivityType, type Ack } from "../lib/protocol";
+import { objects, threshold, utcDay, ROOM_FULL, type Guest, type Person, type Message, type RoomState, type ClientEvents, type ServerEvents, type ActivityType, type Ack } from "../lib/protocol";
 import { profileSchema, placementSchema, messageSchema, moveSchema, reactionSchema, idSchema } from "../lib/validation";
 import type { Store } from "./store";
 import { RateLimiter } from "./rate";
@@ -62,6 +62,7 @@ function publishState() {
   for (const [id, member] of members) {
     if (!member.socket.connected) continue;
     const state: RoomState = {
+      capacity,
       environment: hour >= 7 && hour < 19 ? "day" : "night",
       notes: publicNotes,
       topics: ranked.map(t => ({ id: t.id, text: t.text, votes: t.votes.size, voted: t.votes.has(id) })),
@@ -96,7 +97,7 @@ function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
   const id = guest.id;
   const { country: _privateCountry, ...publicGuest } = guest;
   const member: Member = { person:{...publicGuest,x:0.15+Math.random()*0.7,y:0.72+Math.random()*0.15,seat:null,typing:false}, socket, seen:Date.now(), blocks:new Set(blocks), lastText:"", repeats:0, accounted:Date.now() };
-  if (members.size >= capacity && !members.has(id)) { socket.disconnect(true); return; }
+  if (members.size >= capacity && !members.has(id)) { socket.emit("room:notice", ROOM_FULL); socket.disconnect(true); return; }
   const previous = members.get(id);
   members.set(id,member);
   if (previous) {
@@ -244,6 +245,7 @@ function tick() {
 return {
   active, connect, tick, enqueue,
   memberCount: () => members.size,
+  available: (id?: string | null) => members.size < capacity || (!!id && members.has(id)),
   hasMember: (id: string) => members.has(id),
   disconnect: (id: string) => members.get(id)?.socket.disconnect(true),
   async refreshNotes() { publicNotes=(await store.notes("approved")).map(({id,text})=>({id,text})); broadcast(); },

@@ -13,6 +13,8 @@ The Cloudflare target is designed for small rooms and free-tier evaluation. Next
 7. Test using the Worker’s workers.dev URL. Check `/health`: configured should be true. Join from two browser profiles, try chat and voting, and contribute to the world.
 8. When the Cloudflare DNS zone is active, open the Worker settings, Domains & Routes, Add, Custom Domain. Enter `boredtogether.online`. Cloudflare provisions the associated DNS and HTTPS certificate. Add the www hostname separately if wanted. No manual origin IP record is required for a Worker custom domain.
 
+The room admits at most 40 distinct guest sessions, including reconnects without duplicate seats. When full, visitors can retry after a guest leaves. This is a protective limit, not a production capacity guarantee.
+
 The database is isolated from the Node/PostgreSQL target; switching hosts does not automatically migrate existing guests or historical data.
 
 ## Local testing

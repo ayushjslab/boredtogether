@@ -20,7 +20,7 @@ export function CafeScene({people=[], self, onMove, preview=false,effect,environ
  useEffect(()=>{
   if (preview || !onMove) return;
   const key=(e:KeyboardEvent)=>{
-   if ((e.target as HTMLElement)?.closest("input,textarea,select,button")) return;
+   if (!ref.current?.getClientRects().length || (e.target as HTMLElement)?.closest("input,textarea,select,button,dialog")) return;
    const p=people.find(v=>v.id===self); if (!p) return;
    const delta:Record<string,[number,number]>={ArrowLeft:[-.035,0],ArrowRight:[.035,0],ArrowUp:[0,-.035],ArrowDown:[0,.035],a:[-.035,0],d:[.035,0],w:[0,-.035],s:[0,.035]};
    if (delta[e.key]) { e.preventDefault(); const [dx,dy]=delta[e.key]; onMove(Math.min(.96,Math.max(.04,p.x+dx)),Math.min(.92,Math.max(.48,p.y+dy))); }

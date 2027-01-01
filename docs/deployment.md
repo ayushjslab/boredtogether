@@ -20,7 +20,7 @@ The Dockerfile builds the same application and runs migrations before starting. 
 
 ## Configuration
 
-See `.env.example`. `MAX_PARTICIPANTS` defaults to 100 as a protective ceiling, not a tested capacity claim. `ACTIVITY_COOLDOWN_MS` defaults to 30000. Set `EVENT_UTC_HOUR` to 0–23 to schedule one daily event. `EVENT_ACTIVITY` accepts the five activity IDs in the activity guide. Times are displayed in the visitor's local timezone.
+See `.env.example`. `MAX_PARTICIPANTS` defaults to 40 (configurable downward) as a protective ceiling, not a tested capacity claim. `ACTIVITY_COOLDOWN_MS` defaults to 30000. Set `EVENT_UTC_HOUR` to 0–23 to schedule one daily event. `EVENT_ACTIVITY` accepts the five activity IDs in the activity guide. Times are displayed in the visitor's local timezone.
 
 ## Cost estimate
 

@@ -15,5 +15,5 @@
     "bindings": [{"name": "LOUNGE", "class_name": "LoungeRoom"}]
   },
   "migrations": [{"tag": "v1", "new_sqlite_classes": ["LoungeRoom"]}],
-  "vars": {"MAX_PARTICIPANTS": "100", "ACTIVITY_COOLDOWN_MS": "30000"}
+  "vars": {"MAX_PARTICIPANTS": "40", "ACTIVITY_COOLDOWN_MS": "30000"}
 }

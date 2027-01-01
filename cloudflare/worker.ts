@@ -1,6 +1,6 @@
 import { randomInt, randomUUID, createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { avatars, utcDay, type Guest, type ClientEvents, type ServerEvents, type Ack } from "../lib/protocol";
+import { avatars, utcDay, roomCapacity, ROOM_FULL, type Guest, type ClientEvents, type ServerEvents, type Ack } from "../lib/protocol";
 import { idSchema } from "../lib/validation";
 import { worldSvg } from "../lib/world-art";
 import { readSession, signSession, sessionCookie } from "../server/session";
@@ -89,7 +89,7 @@ export class LoungeRoom {
   private capacity:number;
   constructor(private ctx:DurableObjectState,private env:Env) {
     this.store=new SqliteStore(ctx.storage.sql);
-    this.capacity=Math.max(2,Math.min(100,Number(env.MAX_PARTICIPANTS)||100));
+    this.capacity=roomCapacity(env.MAX_PARTICIPANTS);
     this.ready=ctx.blockConcurrencyWhile(async()=>{
       const room=await createRoom(this.store,{capacity:this.capacity,cooldown:Math.max(0,Number(env.ACTIVITY_COOLDOWN_MS)||30000),eventHour:env.EVENT_UTC_HOUR,eventActivity:env.EVENT_ACTIVITY},this.rate);
       if(await ctx.storage.getAlarm()===null)await ctx.storage.setAlarm(Date.now()+3600000);
@@ -111,7 +111,7 @@ export class LoungeRoom {
     try {
       const room=await this.ready,url=new URL(req.url),path=url.pathname,method=req.method,secret=this.env.SESSION_SECRET;
       if(path==="/health")return json({ok:true,configured:!!secret&&secret.length>=32});
-      if(path==="/api/status"&&method==="GET")return json({online:room.active().size});
+      if(path==="/api/status"&&method==="GET")return json({online:room.active().size,capacity:this.capacity,full:!room.available(),canJoin:room.available(secret?readSession(cookie(req),secret):null)});
       if(path==="/api/gallery"&&method==="GET")return json({days:await this.store.gallery()});
       if(path==="/api/stats"&&method==="GET")return json(await this.store.stats(utcDay()));
       if(path==="/api/world.svg"&&method==="GET"){
@@ -147,6 +147,7 @@ export class LoungeRoom {
           if(!z.object({age:z.literal(true),rules:z.literal(true)}).safeParse(await body(req)).success)return json({error:"Confirm your age and the rules"},400);
           let guest=id?await this.store.guest(id):null;
           if(guest&&await this.store.banned(guest.id))return json({error:"This guest is temporarily suspended"},403);
+          if(!room.available(guest?.id))return json({error:ROOM_FULL},503);
           if(!guest){
             const names=["Moss","Pebble","Cedar","Cloud","Maple","Dusk","Fern","Puddle"];
             guest={id:randomUUID(),name:names[randomInt(names.length)]+" "+randomInt(100,1000),avatar:avatars[randomInt(avatars.length)],mood:""};
@@ -159,9 +160,10 @@ export class LoungeRoom {
           if(!originOK(req)||!id||await this.store.banned(id))return json({error:"Session required"},403);
           const guest=await this.store.guest(id);
           if(!guest)return json({error:"Session required"},403);
-          if(room.memberCount()>=this.capacity&&!room.hasMember(id))return json({error:"Lounge is full"},503);
+          if(!room.available(id))return json({error:ROOM_FULL},503);
           const blocks=await this.store.blocks(id);
           await room.tick();
+          if(!room.available(id))return json({error:ROOM_FULL},503);
           const pair=new WebSocketPair(),client=pair[0],server=pair[1];
           this.peers++;
           const peer=new WorkerPeer(server,()=>this.peerClosed());

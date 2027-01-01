@@ -17,9 +17,5 @@ export function PixelAvatar({avatar="peach",size=36}: {avatar?: Avatar; size?: n
  </svg>;
 }
 export function BrandMark({size=32}: {size?:number}) {
- return <svg width={size} height={size} viewBox="0 0 32 32" shapeRendering="crispEdges" aria-hidden="true">
- <path fill="#362b46" d="M7 2h18v3h4v4h2v15h-3v5h-5v2H8v-3H4v-5H2V10h3V5h2z"/>
- <path fill="#e9b375" d="M8 6h15v2h4v14h-3v4H9v-3H6V11h2z"/>
- <path fill="#362b46" d="M10 12h3v5h-3zm9 0h3v5h-3zm-7 8h8v2h-8z"/>
- </svg>;
+ return <img src="/logo.svg" alt="" width={size} height={size} className="brand-mark"/>;
 }
