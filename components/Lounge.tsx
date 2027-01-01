@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoomConnection, type RoomConnection } from "../lib/room-client";
 import { avatars, moods, reactions, ROOM_CAPACITY, ROOM_FULL, type Guest, type RoomState, type Ack, type ActivityType, type Avatar } from "../lib/protocol";
 import { CrowdStage } from "./CrowdStage";
+import { Companion } from "./Companion";
+import { chooseUnused, icebreakers } from "../lib/companion";
 import { CafeScene } from "./CafeScene";
 import { Consent } from "./Consent";
 import { PixelAvatar } from "./Pixel";
@@ -16,6 +18,8 @@ export function Lounge() {
  const [room,setRoom]=useState<RoomState|null>(null), [status,setStatus]=useState("Connecting"), [notice,setNotice]=useState("");
  const socket=useRef<RoomConnection|null>(null);
  const [unread,setUnread]=useState(false);
+ const [companionOpen,setCompanionOpen]=useState(false);
+ const usedIcebreakers=useRef(new Set<string>());
  const [mobileView,setMobileView]=useState<"chat"|"lounge"|"activities">("chat");
  const [roomFull,setRoomFull]=useState(false);
  const [shareLabel,setShareLabel]=useState("Invite");
@@ -58,7 +62,7 @@ export function Lounge() {
    if(mobileView==="chat" && scroll.current && (nearBottom.current || unread)){
      scroll.current.scrollTop=scroll.current.scrollHeight;setUnread(false);
    }
- },[mobileView]);
+ },[mobileView,companionOpen]);
  useEffect(() => () => { if (noticeTimer.current) clearTimeout(noticeTimer.current); }, []);
  useEffect(()=>{
   let live=true;
@@ -108,6 +112,15 @@ export function Lounge() {
  }
  const me=room?.people.find(p=>p.id===guest?.id);
  const blocked=room?.blocked ?? [];
+ const alone=connected && room?.people.length===1;
+ const quiet=connected && (!room?.messages.length || now-(room.messages.at(-1)?.created ?? 0)>60000);
+ function suggestTopic() {
+  if(draft.trim() || !connected)return;
+  const prompt=chooseUnused(icebreakers,usedIcebreakers.current);
+  if(!prompt){flash("You have tried all the starters for this visit.");return;}
+  usedIcebreakers.current.add(prompt);typing(prompt);
+  document.getElementById("chat-message")?.focus();
+ }
  const typists = room?.people.filter(p => p.id !== guest?.id && !blocked.includes(p.id) && p.typing).map(p => p.name) ?? [];
  function changeBlock(id:string,unblock=false) {
   action(a=>socket.current!.emit(unblock?"user:unblock":"user:block",id,r=>{
@@ -196,9 +209,15 @@ export function Lounge() {
       <p>Everyone can add one object per day.</p>{room&&<WorldGrid placements={room.world.placements} onPlace={p=>action(a=>socket.current!.emit("world:contribute",p,a))}/>}
     </section>}
    </section>
-   <section className="chat-panel" aria-label="Public chat">
+   <section className="chat-panel" aria-label={companionOpen?"Café companion":"Public chat"}>
+    <Companion open={companionOpen} otherGuests={connected?Math.max(0,(room?.people.length ?? 1)-1):0} onBack={()=>setCompanionOpen(false)}/>
+    {!companionOpen&&<>
     <div className="chat-title"><h2>Public chat</h2><span className="live-count"><i className={connected ? "live-dot" : "live-dot offline"}/>{connected ? "Live" : status==="Connecting" ? "Joining…" : "Offline"}</span></div>
     <p className="chat-disclaimer">Messages are visible to everyone in the lounge.</p>
+    {(alone||quiet)&&<div className="chat-starters">
+     {alone&&<button onClick={()=>setCompanionOpen(true)} title="A local automated companion, not a human guest" className="miso-link"><span aria-hidden="true">☕</span> Chat with Miso <small>· automated</small></button>}
+     {quiet&&<button onClick={suggestTopic} disabled={!!draft.trim()} title="Fill your draft with a conversation starter">✦ Topic idea</button>}
+    </div>}
     <div className="message-scroll" role="log" aria-label="Chat history" aria-relevant="additions" ref={scroll} onScroll={()=>{const el=scroll.current;if(!el)return;nearBottom.current=el.scrollHeight-el.scrollTop-el.clientHeight<45;if(nearBottom.current)setUnread(false);}}>
      {connected&&!room?.messages.length&&<div className="chat-empty"><PixelAvatar avatar="lilac" size={42}/><strong>{room?.people.length===1?"You have the café to yourself.":"The chat is quiet."}</strong><span>Say hello, or invite someone to hang out.</span><button className="secondary" onClick={invite}>Invite a friend</button></div>}
      {room?.messages.map(m=><article className="message" key={m.id}>
@@ -233,6 +252,7 @@ export function Lounge() {
       <option value="" disabled>Mention someone</option>{room?.people.filter(p=>p.id!==guest.id&&!blocked.includes(p.id)).map(p=><option key={p.id} value={p.name}>{p.name}</option>)}
      </select>
     </form>
+    </>}
    </section>
   </div>
   {profileOpen&&<dialog ref={profileDialog} className="profile-modal" aria-label="Your guest" onCancel={()=>setProfileOpen(false)}>
