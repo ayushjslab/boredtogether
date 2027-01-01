@@ -21,7 +21,7 @@ Open http://localhost:3000 in two independent browser profiles. With no database
 - Signed guest sessions with self-declared 18+ consent, public chat, replies, reactions, mentions, typing indicators, reversible blocking and reporting.
 - Server-controlled boredom voting, expiry, disconnect handling, cooldown and five optional activities.
 - Daily shared world with one contribution per guest per UTC day, archived SVGs and a gallery.
-- Optional local café companion and draft-only conversation starters for quiet rooms. The companion is clearly automated, does not use an AI service, and cannot affect human presence, votes, public messages or statistics.
+- Draft-only conversation starters for quiet rooms. No automated participants, artificial messages, or AI chat.
 - Topic wall, moderated guestbook, optional recurring event, aggregate daily summary and shareable summary card.
 - Operator moderation and live message removal at `/admin`, privacy and community guidelines.
 - PostgreSQL migrations, Docker deployment, tests and operational documentation.

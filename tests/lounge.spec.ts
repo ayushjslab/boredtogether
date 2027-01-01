@@ -171,7 +171,7 @@ test("returning guests re-enter directly and can report, block and unblock from 
  }finally{await desktop.close();await mobile.close();}
 });
 
-test("quiet-room companion stays local and doesn't interrupt real chat",async({browser})=>{
+test("quiet rooms contain only real public chat and preserve the guest draft",async({browser})=>{
  const mobile=await browser.newContext({viewport:{width:320,height:640},isMobile:true,hasTouch:true});
  const desktop=await browser.newContext({viewport:{width:1440,height:900}});
  const a=await mobile.newPage(),b=await desktop.newPage();
@@ -184,23 +184,11 @@ test("quiet-room companion stays local and doesn't interrupt real chat",async({b
  try {
   await enter(a);await expect(a.getByText("1 / 40 here")).toBeVisible();
   await a.getByRole("textbox",{name:"Chat message"}).fill("A public draft, not sent");
-  await a.getByRole("button",{name:/Chat with Miso/}).click();
-  await expect(a.getByText("Automated café companion")).toBeVisible();
-  await a.getByRole("button",{name:"Tell me a joke"}).click();
-  const history=a.getByRole("log",{name:"Companion conversation"});
-  await expect(history.locator("article.miso")).toHaveCount(2);
-  const first=await history.locator("article.miso p").last().innerText();
-  await a.getByRole("textbox",{name:"Message Miso"}).fill("Another joke please");
-  await a.getByRole("button",{name:"Send",exact:true}).click();
-  await expect(history.locator("article.miso")).toHaveCount(3);
-  expect(await history.locator("article.miso p").last().innerText()).not.toBe(first);
-  await expect(a.getByText("1 / 40 here")).toBeVisible();
+  await expect(a.getByRole("region",{name:"Public chat"})).toBeVisible();
+  await expect(a.getByRole("button",{name:/Chat with Miso/})).toHaveCount(0);
   await enter(b);
   await expect(a.getByText("2 / 40 here")).toBeVisible();
-  await expect(a.getByRole("button",{name:/Public chat.*1 other guest here/})).toBeVisible();
-  await expect(b.getByRole("log",{name:"Chat history"})).not.toContainText(first);
-  await expect(b.getByRole("log",{name:"Chat history"})).not.toContainText("Another joke please");
-  await a.getByRole("button",{name:/Public chat.*1 other guest here/}).click();
+  await expect(b.getByRole("log",{name:"Chat history"})).not.toContainText("A public draft, not sent");
   await expect(a.getByRole("textbox",{name:"Chat message"})).toHaveValue("A public draft, not sent");
   await a.getByRole("button",{name:"Send",exact:true}).click();
   await expect(b.getByText("A public draft, not sent",{exact:true})).toBeVisible();

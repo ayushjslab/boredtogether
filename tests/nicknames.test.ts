@@ -5,8 +5,8 @@ import { nicknameSchema, sessionSchema } from "../lib/validation";
 import { newGuest } from "../server/guest";
 
 test("nickname accepts international names, refuses invalid and reserved names, and gives blank entry a random name",()=>{
- for(const name of ["Alex","O’Connor","अमित","Zoë","李明"," sleepy cat "])assert.ok(nicknameSchema.safeParse(name).success,name);
- for(const name of ["x", "<script>", "Admin", "Ｍｉｓｏ", "x@x.com", "a".repeat(21)])assert.equal(nicknameSchema.safeParse(name).success,false,name);
+ for(const name of ["Alex","O’Connor","अमित","Zoë","李明"," sleepy cat ", "Miso"])assert.ok(nicknameSchema.safeParse(name).success,name);
+ for(const name of ["x", "<script>", "Admin", "Ａｄｍｉｎ", "x@x.com", "a".repeat(21)])assert.equal(nicknameSchema.safeParse(name).success,false,name);
  assert.equal(sessionSchema.safeParse({age:true,rules:true}).success,true);
  assert.equal(sessionSchema.safeParse({age:true,rules:true,name:""}).success,true);
  assert.equal(sessionSchema.safeParse({age:false,rules:true,name:"Alex"}).success,false);

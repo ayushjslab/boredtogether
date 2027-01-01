@@ -3,7 +3,7 @@ export const NICKNAME_MAX = 20;
 export const NICKNAME_ERROR = "Use 2–20 letters, numbers, spaces, apostrophes, underscores or hyphens. Choose a name that isn't a café staff name.";
 export const nicknamePattern = /^(?=.*[\p{L}\p{N}])[\p{L}\p{M}\p{N} _'’-]+$/u;
 export function nicknameKey(name:string) {return name.normalize("NFKC").toLowerCase().trim().replace(/\s+/g," ");}
-const reserved = new Set(["miso","admin","administrator","moderator","mod","system","bored together","staff","café companion","cafe companion"]);
+const reserved = new Set(["admin","administrator","moderator","mod","system","bored together","staff"]);
 export function reservedNickname(name:string) {return reserved.has(nicknameKey(name));}
 export function tidyNickname(name:string) {return name.trim().replace(/ +/g," ");}
 export function availableNickname(requested:string, taken:Iterable<string>) {
