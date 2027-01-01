@@ -19,7 +19,7 @@ export type World = { date: string; placements: Placement[] };
 export type ActivityType = "mystery-button" | "crowd-control" | "collective-world" | "room-mystery" | "great-divide";
 export type Activity = { id: string; type: ActivityType; starts: number; ends: number; title: string; description: string; options: string[]; counts: number[]; selected?: number; joined: boolean; result?: string; step?: number; position?: number; placements?: Placement[]; clues?: string[]; revealed?: boolean; votesVisible: boolean; effect?: number };
 export type Topic = { id: string; text: string; votes: number; voted: boolean };
-export type RoomState = { capacity: number; environment: "day" | "night"; notes: {id:string;text:string}[]; topics: Topic[]; people: Person[]; messages: Message[]; bored: { votes: number; required: number; voted: boolean; cooldownUntil: number }; activity: Activity | null; world: World; nextEvent: number | null };
+export type RoomState = { capacity: number; environment: "day" | "night"; notes: {id:string;text:string}[]; topics: Topic[]; blocked: string[]; people: Person[]; messages: Message[]; bored: { votes: number; required: number; voted: boolean; cooldownUntil: number }; activity: Activity | null; world: World; nextEvent: number | null };
 export type Ack = (result: { ok: boolean; error?: string }) => void;
 export interface ClientEvents {
   "note:submit": (text: string, ack: Ack) => void;
@@ -29,6 +29,7 @@ export interface ClientEvents {
   "chat:react": (data: { id: string; emoji: Reaction }, ack: Ack) => void;
   "chat:typing": (typing: boolean) => void;
   "user:block": (id: string, ack: Ack) => void;
+  "user:unblock": (id: string, ack: Ack) => void;
   "report:send": (data: { id: string; reason: string }, ack: Ack) => void;
   "avatar:move": (data: { x: number; y: number; seat?: number | null }, ack: Ack) => void;
   "avatar:update": (data: { name: string; avatar: Avatar; mood: string; country?:string }, ack: Ack) => void;

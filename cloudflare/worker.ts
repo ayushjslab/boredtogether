@@ -125,11 +125,12 @@ export class LoungeRoom {
         if(method==="GET"&&path==="/api/admin/notes")return json({notes:await this.store.notes("pending")});
         if(method==="GET"&&path==="/api/admin/reports")return json({reports:await this.store.reports()});
         if(method==="POST"&&path==="/api/admin/action"){
-          const parsed=z.object({action:z.enum(["resolve","ban","approve-note","reject-note"]),id:idSchema}).safeParse(await body(req));
+          const parsed=z.object({action:z.enum(["resolve","ban","remove-message","approve-note","reject-note"]),id:idSchema}).safeParse(await body(req));
           if(!parsed.success)return json({error:"Invalid action"},400);
           const {action,id}=parsed.data;
           await room.enqueue(async()=>{
             if(action==="resolve")await this.store.resolve(id);
+            else if(action==="remove-message")await room.removeMessage(id);
             else if(action==="ban"){await this.store.ban(id,Date.now()+3600000);room.disconnect(id);}
             else {await this.store.reviewNote(id,action==="approve-note"?"approved":"rejected");await room.refreshNotes();}
           });

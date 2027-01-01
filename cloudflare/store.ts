@@ -31,9 +31,11 @@ export class SqliteStore implements Store {
   async visit(id:string,day:string) { this.sql.exec("INSERT INTO visits(guest_id,day,country) SELECT id,?,country FROM guests WHERE id=? ON CONFLICT(guest_id,day) DO UPDATE SET country=excluded.country",day,id); }
   async addTime(id:string,day:string,seconds:number) { this.sql.exec("UPDATE visits SET seconds=seconds+? WHERE guest_id=? AND day=?",seconds,id,day); }
   async block(id:string,target:string) { this.sql.exec("INSERT OR IGNORE INTO blocks VALUES(?,?)",id,target); }
+  async unblock(id:string,target:string) { this.sql.exec("DELETE FROM blocks WHERE guest_id=? AND target_id=?",id,target); }
   async blocks(id:string) { return this.records<{target_id:string}>("SELECT target_id FROM blocks WHERE guest_id=?",id).map(r=>r.target_id); }
   async messages() { return this.rows<Message>("SELECT body FROM messages WHERE created>? ORDER BY created DESC LIMIT 100",Date.now()-86400000).reverse(); }
   async message(m:Message) { this.sql.exec("INSERT INTO messages VALUES(?,?,?)",m.id,m.created,JSON.stringify(m)); }
+  async removeMessage(id:string) { this.sql.exec("DELETE FROM messages WHERE id=?",id); }
   async react(m:Message) { this.sql.exec("UPDATE messages SET body=? WHERE id=?",JSON.stringify(m),m.id); }
   async addNote(n:Note) { this.sql.exec("INSERT INTO notes VALUES(?,?,?,?)",n.id,n.status,n.created,JSON.stringify(n)); }
   async notes(status:string) { return this.rows<Note>("SELECT body FROM notes WHERE status=? AND created>? ORDER BY created DESC LIMIT 100",status,Date.now()-7*86400000).map(n=>({...n,status})); }

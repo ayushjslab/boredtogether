@@ -7,8 +7,8 @@ The launch policy is 18+. The checkbox is self-declaration and does not verify a
 - Session cookies use HMAC signatures, expiry, HttpOnly and SameSite=Lax. Production requires HTTPS and sets Secure.
 - Socket connections and session creation validate origins. Inputs are bounded with Zod. React renders text as text.
 - The server bounds message lengths, movement and payload sizes, limits actions, detects repeated messages and filters a small set of unsafe phrases. These filters are limited and require human review.
-- Guests can block another guest and report a message. Blocking hides that author's messages for the blocker and prevents targeted gestures between blocked guests.
-- The operator opens `/admin` and enters `ADMIN_TOKEN`. The token stays in page memory. Operators can review reports, suspend a guest for one hour, resolve reports and approve or reject guestbook notes.
+- Guests can block another guest and report a message. Blocking hides that author’s messages and topics for the blocker and prevents gestures between blocked guests. Guests can undo a block from their guest settings. The report form is usable on touchscreens.
+- The operator opens `/admin` and enters `ADMIN_TOKEN`. The token stays in page memory. Operators can review reports, remove a message from chat without deleting its report evidence, suspend a guest for one hour, resolve reports and approve or reject guestbook notes. Reviewing and removing content are separate actions.
 - The admin token must be unique, random, kept out of source control and rotated if exposed. Admin API routes use bearer authorization and rate limits.
 - Production response headers include a content security policy, frame denial and disabled camera, microphone and geolocation permissions.
 

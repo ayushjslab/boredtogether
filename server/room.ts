@@ -65,7 +65,8 @@ function publishState() {
       capacity,
       environment: hour >= 7 && hour < 19 ? "day" : "night",
       notes: publicNotes,
-      topics: ranked.map(t => ({ id: t.id, text: t.text, votes: t.votes.size, voted: t.votes.has(id) })),
+      topics: ranked.filter(t => !t.author || !member.blocks.has(t.author)).map(t => ({ id: t.id, text: t.text, votes: t.votes.size, voted: t.votes.has(id) })),
+      blocked: [...member.blocks],
       people,
       messages: member.blocks.size ? recent.filter(m => !member.blocks.has(m.author.id)) : recent,
       bored: { votes: engine.voteCount(), required, voted: engine.voting(id), cooldownUntil: engine.cooldownUntil },
@@ -132,7 +133,7 @@ function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
     topics.push({id:randomUUID(),text:t,author:id,created:Date.now(),votes:new Set()});
   }));
   socket.on("topic:vote",(target,ack)=>guarded("topic-vote",12,10000,idSchema,target,ack,t=>{
-    const topic=topics.find(v=>v.id===t); if(!topic) throw new Error("Topic unavailable");
+    const topic=topics.find(v=>v.id===t); if(!topic || (topic.author && member.blocks.has(topic.author))) throw new Error("Topic unavailable");
     if(topic.votes.has(id)) topic.votes.delete(id); else topic.votes.add(id);
   }));
   socket.on("chat:send",(data,ack)=>guarded("chat",5,10000,messageSchema,data,ack,async d=>{
@@ -160,6 +161,9 @@ function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
     if (t===id || !await store.guest(t)) throw new Error("Guest unavailable");
     await store.block(id,t); member.blocks.add(t);
   }));
+  socket.on("user:unblock",(target,ack)=>guarded("block",10,60000,idSchema,target,ack,async t=>{
+    await store.unblock(id,t); member.blocks.delete(t);
+  }));
   socket.on("report:send",(data,ack)=>guarded("report",5,60000,z.object({id:idSchema,reason:z.string().trim().min(3).max(300)}),data,ack,async d=>{
     const m = messages.find(m=>m.id===d.id && !member.blocks.has(m.author.id));
     if (!m || m.author.id===id) throw new Error("Message unavailable");
@@ -178,7 +182,7 @@ function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
     if (d.target && (member.blocks.has(d.target) || members.get(d.target)?.blocks.has(id))) throw new Error("Interaction unavailable");
     const event = {from:id,...d};
     if (d.target) { members.get(d.target)?.socket.emit("avatar:gesture",event); socket.emit("avatar:gesture",event); }
-    else for (const [other,m] of members) if (!m.blocks.has(id)) m.socket.emit("avatar:gesture",event);
+    else for (const [other,m] of members) if (!m.blocks.has(id) && !member.blocks.has(other)) m.socket.emit("avatar:gesture",event);
   }));
   socket.on("bored:toggle",ack=>guarded("bored",6,10000,z.undefined(),undefined,ack,()=>{
     const ids = active();
@@ -248,6 +252,7 @@ return {
   available: (id?: string | null) => members.size < capacity || (!!id && members.has(id)),
   hasMember: (id: string) => members.has(id),
   disconnect: (id: string) => members.get(id)?.socket.disconnect(true),
+  async removeMessage(id:string) { await store.removeMessage(id); messages=messages.filter(m=>m.id!==id); broadcast(); },
   async refreshNotes() { publicNotes=(await store.notes("approved")).map(({id,text})=>({id,text})); broadcast(); },
   async shutdown() { await enqueue(async()=>{for(const [id,m] of members) await accountTime(id,m,Date.now());}); }
 };

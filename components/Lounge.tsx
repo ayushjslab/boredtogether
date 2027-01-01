@@ -21,7 +21,8 @@ export function Lounge() {
  const [shareLabel,setShareLabel]=useState("Invite");
  const [now,setNow]=useState(Date.now());
  const [country,setCountry]=useState("");
- const profileDialog=useRef<HTMLDialogElement>(null);
+ const profileDialog=useRef<HTMLDialogElement>(null), reportDialog=useRef<HTMLDialogElement>(null);
+ const [reportTarget,setReportTarget]=useState<{id:string;name:string}|null>(null), [reportReason,setReportReason]=useState(""), [reportError,setReportError]=useState(""), [reportBusy,setReportBusy]=useState(false);
  const [profileOpen,setProfileOpen]=useState(false), [name,setName]=useState(""), [avatar,setAvatar]=useState<Avatar>("peach"), [mood,setMood]=useState("");
  const [topic,setTopic]=useState(""), [note,setNote]=useState("");
  const [tab,setTab]=useState<"activity"|"world"|"topics"|"guestbook">("activity"), [solo,setSolo]=useState<ActivityType>("mystery-button");
@@ -36,6 +37,12 @@ export function Lounge() {
   dialog?.showModal();
   return ()=>dialog?.close();
  },[profileOpen]);
+ useEffect(()=>{
+  if(!reportTarget)return;
+  const dialog=reportDialog.current;
+  dialog?.showModal();
+  return ()=>dialog?.close();
+ },[reportTarget]);
  useEffect(()=>{
    const viewport=window.visualViewport;
    if(!viewport)return;
@@ -100,7 +107,27 @@ export function Lounge() {
   } catch(e) {if(!(e instanceof DOMException && e.name==="AbortError"))window.prompt("Copy the lounge link",url);}
  }
  const me=room?.people.find(p=>p.id===guest?.id);
- const typists = room?.people.filter(p => p.id !== guest?.id && p.typing).map(p => p.name) ?? [];
+ const blocked=room?.blocked ?? [];
+ const typists = room?.people.filter(p => p.id !== guest?.id && !blocked.includes(p.id) && p.typing).map(p => p.name) ?? [];
+ function changeBlock(id:string,unblock=false) {
+  action(a=>socket.current!.emit(unblock?"user:unblock":"user:block",id,r=>{
+   if(r.ok)flash(unblock?"Guest unblocked":"Guest blocked. You can undo this in Your guest.");
+   a(r);
+  }));
+ }
+ function showReport(id:string,name:string) {
+  setReportTarget({id,name});setReportReason("");setReportError("");setReportBusy(false);
+ }
+ function sendReport() {
+  if(!reportTarget || reportBusy || reportReason.trim().length<3)return;
+  if(!socket.current?.connected){setReportError("Reconnect to submit your report.");return;}
+  setReportBusy(true);setReportError("");
+  socket.current.emit("report:send",{id:reportTarget.id,reason:reportReason},r=>{
+   setReportBusy(false);
+   if(r.ok){setReportTarget(null);flash("Report sent for review");}
+   else setReportError(r.error || "Could not send the report.");
+  });
+ }
  if(!loaded) return <main className="page-shell"><p>Opening the café…</p></main>;
  if(!guest) return <main className="page-shell empty-lounge"><h1>Come into the café.</h1><button className="primary" onClick={()=>setConsent(true)}>Enter the lounge →</button>
   {consent&&<Consent onClose={()=>setConsent(false)} onEnter={g=>{setGuest(g);setConsent(false);}}/>}</main>;
@@ -125,7 +152,7 @@ export function Lounge() {
     </div>
     <details className="guest-roster">
      <summary><span>Who's here</span><span>{room?.people.length ?? 0} / {room?.capacity ?? ROOM_CAPACITY} <span aria-hidden="true">⌄</span></span></summary>
-     <ul>{room?.people.map(person=><li key={person.id}><PixelAvatar avatar={person.avatar} size={28}/><span>{person.name}{person.id===guest.id&&<small> · you</small>}{person.mood&&<small className="roster-mood">{person.mood}</small>}</span>{person.id!==guest.id&&<button className="secondary" aria-label={"Wave at "+person.name} onClick={()=>action(a=>socket.current!.emit("avatar:gesture",{emoji:"👋",target:person.id},a))}>👋</button>}</li>)}</ul>
+     <ul>{room?.people.map(person=><li key={person.id}><PixelAvatar avatar={person.avatar} size={28}/><span>{person.name}{person.id===guest.id&&<small> · you</small>}{person.mood&&<small className="roster-mood">{person.mood}</small>}</span>{person.id!==guest.id&&<>{!blocked.includes(person.id)&&<button className="secondary" aria-label={"Wave at "+person.name} onClick={()=>action(a=>socket.current!.emit("avatar:gesture",{emoji:"👋",target:person.id},a))}>👋</button>}<button className="secondary roster-block" aria-label={(blocked.includes(person.id)?"Unblock ":"Block ")+person.name} onClick={()=>changeBlock(person.id,blocked.includes(person.id))}>{blocked.includes(person.id)?"Unblock":"Block"}</button></>}</li>)}</ul>
     </details>
     <div className="panel-tabs" role="tablist" aria-label="Room panels">
      <button role="tab" aria-selected={tab==="activity"} onClick={()=>setTab("activity")}>Activities</button>
@@ -189,8 +216,8 @@ export function Lounge() {
          }}>Reply</button>
          {reactions.map(e=><button key={e} onClick={()=>action(a=>socket.current!.emit("chat:react",{id:m.id,emoji:e},a))}>{e}</button>)}
          {m.author.id!==guest.id&&<><button onClick={()=>action(a=>socket.current!.emit("avatar:gesture",{emoji:"👋",target:m.author.id},a))}>Wave</button>
-          <button onClick={()=>action(a=>socket.current!.emit("user:block",m.author.id,a))}>Block</button>
-          <button onClick={()=>{const reason=window.prompt("Why are you reporting this message?");if(reason)action(a=>socket.current!.emit("report:send",{id:m.id,reason},r=>{if(r.ok)flash("Report sent for review");a(r);}));}}>Report</button></>}
+          <button onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");changeBlock(m.author.id);}}>Block</button>
+          <button onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");showReport(m.id,m.author.name);}}>Report</button></>}
         </div></details>
        </div>
       </div>
@@ -203,7 +230,7 @@ export function Lounge() {
      <div className="compose"><input id="chat-message" aria-label="Chat message" placeholder="Write a message…" maxLength={500} value={draft} onChange={e=>typing(e.target.value)}/>
       <button className="primary" disabled={!draft.trim()||!connected||sending}>{sending?"Sending…":"Send"}</button></div>
      <select aria-label="Mention a guest" value="" onChange={e=>typing(draft+"@"+e.target.value+" ")}>
-      <option value="" disabled>Mention someone</option>{room?.people.filter(p=>p.id!==guest.id).map(p=><option key={p.id} value={p.name}>{p.name}</option>)}
+      <option value="" disabled>Mention someone</option>{room?.people.filter(p=>p.id!==guest.id&&!blocked.includes(p.id)).map(p=><option key={p.id} value={p.name}>{p.name}</option>)}
      </select>
     </form>
    </section>
@@ -215,8 +242,18 @@ export function Lounge() {
    <label>Mood<select value={mood} onChange={e=>setMood(e.target.value)}><option value="">No mood</option>{moods.map(m=><option key={m}>{m}</option>)}</select></label>
    <label>Country (optional, aggregate only)<select value={country} onChange={e=>setCountry(e.target.value)}><option value="">Prefer not to say</option>
     {countryCodes.map(c=><option key={c} value={c}>{new Intl.DisplayNames(["en"],{type:"region"}).of(c) || c}</option>)}</select></label>
+   {blocked.length>0&&<details className="blocked-list"><summary>Blocked guests ({blocked.length})</summary><ul>{blocked.map(id=><li key={id}><span>{room?.people.find(p=>p.id===id)?.name || "Previous guest · "+id.slice(-6)}</span><button className="secondary" disabled={!connected} onClick={()=>changeBlock(id,true)}>Unblock</button></li>)}</ul></details>}
    <button className="primary wide" disabled={!connected} onClick={()=>action(a=>socket.current!.emit("avatar:update",{name,avatar,mood,country},r=>{if(r.ok){setProfileOpen(false);setGuest(g=>g?{...g,name,avatar,mood,country}:g);}a(r);}))}>Save guest</button>
    {notice&&<p role="status" className="error">{notice}</p>}
+  </dialog>}
+  {reportTarget&&<dialog ref={reportDialog} className="profile-modal report-dialog" aria-labelledby="report-title" onCancel={event=>{if(reportBusy)event.preventDefault();else setReportTarget(null);}}>
+   <div className="dialog-head"><h2 id="report-title">Report a message</h2><button className="icon-button" aria-label="Close report" disabled={reportBusy} onClick={()=>setReportTarget(null)}>×</button></div>
+   <p>Reporting {reportTarget.name}'s message sends it to the café moderator for review.</p>
+   <form onSubmit={event=>{event.preventDefault();sendReport();}}>
+    <label>What happened?<textarea aria-label="Report reason" rows={4} minLength={3} maxLength={300} required value={reportReason} onChange={event=>setReportReason(event.target.value)} placeholder="Harassment, spam, or another violation…"/></label>
+    {reportError&&<p role="alert" className="error">{reportError}</p>}
+    <button className="primary wide" disabled={reportBusy||reportReason.trim().length<3||!connected}>{reportBusy?"Sending…":"Send report"}</button>
+   </form>
   </dialog>}
  </main>;
 }

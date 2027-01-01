@@ -5,9 +5,9 @@
 The Verify workflow runs separate Node and Cloudflare jobs. To reproduce the checks locally, follow the [README](../README.md#verify). Run the suites sequentially because local servers share a default test port and both builds write to `.next`.
 
 - `npm test` includes queue tests that count storage lookups for rejected actions and simulate a tab replacement while a lookup is pending.
-- `npm run test:e2e` exercises two independent guests, delayed chat confirmations, replacement tabs, reconnection and mobile gallery error recovery.
+- `npm run test:e2e` exercises two independent guests, delayed chat confirmations, replacement tabs, reconnection, mobile moderation controls, direct returning-guest entry and mobile gallery error recovery.
 - `npm run test:postgres` exercises migrations, including an intentional failure, concurrent upgrades, UTC boundaries and the five-guest country threshold. Use a fresh disposable database for each run.
-- `npm run test:cloudflare` bundles the Worker in dry-run mode and checks WebSocket synchronization and SQLite persistence across a local runtime restart.
+- `npm run test:cloudflare` bundles the Worker in dry-run mode and checks WebSocket synchronization, reversible blocking, message removal with preserved report evidence, and SQLite persistence across a local runtime restart.
 
 ## Original baseline
 

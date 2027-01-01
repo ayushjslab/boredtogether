@@ -1,23 +1,41 @@
 "use client";
 import { useState } from "react";
 import type { Report, Note } from "../server/store";
+type ModerationAction = "ban" | "resolve" | "remove-message" | "approve-note" | "reject-note";
 export function Admin() {
- const [token,setToken]=useState(""), [reports,setReports]=useState<Report[]>([]), [notes,setNotes]=useState<Note[]>([]), [status,setStatus]=useState("");
+ const [token,setToken]=useState(""), [reports,setReports]=useState<Report[]>([]), [notes,setNotes]=useState<Note[]>([]), [status,setStatus]=useState(""), [busy,setBusy]=useState(false), [loaded,setLoaded]=useState(false);
+ async function refresh() {
+  const headers={Authorization:"Bearer "+token};
+  const [r,n]=await Promise.all([fetch("/api/admin/reports",{headers,cache:"no-store"}),fetch("/api/admin/notes",{headers,cache:"no-store"})]);
+  if(!r.ok||!n.ok)throw Error("Unauthorized or unavailable");
+  const d=await r.json(), nd=await n.json();setReports(d.reports);setNotes(nd.notes);setLoaded(true);
+  setStatus(d.reports.length+" open reports · "+nd.notes.length+" pending notes");
+ }
  async function load() {
-  try {const r=await fetch("/api/admin/reports",{headers:{Authorization:"Bearer "+token}}); if(!r.ok)throw Error("Unauthorized or unavailable");const d=await r.json();setReports(d.reports);
-   const n=await fetch("/api/admin/notes",{headers:{Authorization:"Bearer "+token}}); if(!n.ok)throw Error("Could not load notes");
-   const nd=await n.json();setNotes(nd.notes);setStatus(d.reports.length+" open reports · "+nd.notes.length+" pending notes");}
-  catch(e){setStatus(e instanceof Error?e.message:"Failed");}
+  if(busy)return;
+  setBusy(true);setStatus("Loading…");
+  try {await refresh();}
+  catch(e){setReports([]);setNotes([]);setLoaded(false);setStatus(e instanceof Error?e.message:"Failed");}
+  finally{setBusy(false);}
  }
- async function act(action:"ban"|"resolve"|"approve-note"|"reject-note",id:string) {
-  try {const r=await fetch("/api/admin/action",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({action,id})});if(!r.ok)throw Error("Action failed");await load();}
-  catch(e){setStatus(e instanceof Error?e.message:"Failed");}
+ async function act(action:ModerationAction,id:string) {
+  if(busy||!loaded)return;
+  if(action==="remove-message"&&!window.confirm("Remove this message from public chat? The report evidence will remain available for review."))return;
+  if(action==="ban"&&!window.confirm("Suspend this guest for one hour?"))return;
+  setBusy(true);setStatus("Applying moderation action…");
+  try {
+   const r=await fetch("/api/admin/action",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({action,id})});
+   if(!r.ok)throw Error("Action failed");
+   await refresh();
+   setStatus(s=> (action==="remove-message"?"Message removed. ":action==="ban"?"Guest suspended. ":"Action completed. ")+s);
+  }catch(e){setReports([]);setNotes([]);setLoaded(false);setStatus(e instanceof Error?e.message:"Failed");}
+  finally{setBusy(false);}
  }
- return <main className="page-shell"><div className="eyebrow">Operator access</div><h1>Moderation</h1>
- <form className="compose" onSubmit={e=>{e.preventDefault();void load();}}><input type="password" autoComplete="off" placeholder="Admin token" value={token} onChange={e=>setToken(e.target.value)}/><button className="primary">Load reports</button></form>
- <p role="status">{status}</p>{reports.map(r=><article className="gallery-item" key={r.id}><h2>{r.evidence.author.name}</h2><p>{r.evidence.text}</p><p>Reason · {r.reason}</p>
- <button className="secondary" onClick={()=>void act("ban",r.target)}>Suspend for 1 hour</button> <button className="secondary" onClick={()=>void act("resolve",r.id)}>Resolve</button></article>)}
- {notes.map(n=><article className="gallery-item" key={n.id}><p>{n.text}</p>
- <button className="secondary" onClick={()=>void act("approve-note",n.id)}>Approve note</button> <button className="secondary" onClick={()=>void act("reject-note",n.id)}>Reject</button></article>)}
+ return <main className="page-shell"><h1>Moderation</h1>
+ <form className="compose" onSubmit={e=>{e.preventDefault();void load();}}><input type="password" autoComplete="off" aria-label="Admin token" placeholder="Admin token" disabled={busy} value={token} onChange={e=>{setToken(e.target.value);setLoaded(false);setReports([]);setNotes([]);setStatus("");}}/><button className="primary" disabled={busy||!token.trim()}>{busy?"Working…":"Load reports"}</button></form>
+ <p role="status">{status}</p>{loaded&&<><h2>Message reports</h2>{!reports.length&&<p>No open reports.</p>}{reports.map(r=><article className="gallery-item" key={r.id}><h3>{r.evidence.author.name}</h3><p>{r.evidence.text}</p><p>Reason · {r.reason}</p>
+ <div className="mod-actions"><button className="secondary" disabled={busy} onClick={()=>void act("remove-message",r.messageId)}>Remove message</button><button className="secondary" disabled={busy} onClick={()=>void act("ban",r.target)}>Suspend for 1 hour</button><button className="secondary" disabled={busy} onClick={()=>void act("resolve",r.id)}>Resolve</button></div></article>)}
+ <h2>Guestbook notes</h2>{!notes.length&&<p>No pending notes.</p>}{notes.map(n=><article className="gallery-item" key={n.id}><p>{n.text}</p>
+ <div className="mod-actions"><button className="secondary" disabled={busy} onClick={()=>void act("approve-note",n.id)}>Approve note</button><button className="secondary" disabled={busy} onClick={()=>void act("reject-note",n.id)}>Reject</button></div></article>)}</>}
  </main>;
 }

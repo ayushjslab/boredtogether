@@ -112,10 +112,11 @@ const http = createServer(async (req,res) => {
     }
     if (url.pathname === "/api/admin/action" && req.method === "POST") {
       if (!adminOK(req)) return json(res,401,{error:"Unauthorized"});
-      const p = z.object({ action:z.enum(["resolve","ban","approve-note","reject-note"]), id:idSchema }).safeParse(await body(req));
+      const p = z.object({ action:z.enum(["resolve","ban","remove-message","approve-note","reject-note"]), id:idSchema }).safeParse(await body(req));
       if (!p.success) return json(res,400,{error:"Invalid action"});
       await room.enqueue(async()=>{
         if (p.data.action === "resolve") await store.resolve(p.data.id);
+        else if (p.data.action === "remove-message") await room.removeMessage(p.data.id);
         else if (p.data.action === "ban") { await store.ban(p.data.id,Date.now()+3600000); room.disconnect(p.data.id); }
         else {
           await store.reviewNote(p.data.id,p.data.action==="approve-note"?"approved":"rejected");

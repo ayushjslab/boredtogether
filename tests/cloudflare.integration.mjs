@@ -39,6 +39,21 @@ try{
   assert.equal(personal.canJoin,true);
   assert.equal((await emit(a,"chat:send",{text:"hello from Cloudflare"})).ok,true);
   await wait(()=>b.state.messages.some(m=>m.text==="hello from Cloudflare"));
+  assert.equal((await emit(b,"user:block",a.id)).ok,true);
+  await wait(()=>b.state.blocked.includes(a.id)&&!b.state.messages.some(m=>m.author.id===a.id));
+  assert.equal((await emit(b,"avatar:gesture",{emoji:"👋",target:a.id})).ok,false);
+  assert.equal((await emit(b,"user:unblock",a.id)).ok,true);
+  await wait(()=>!b.state.blocked.includes(a.id)&&b.state.messages.some(m=>m.text==="hello from Cloudflare"));
+  assert.equal((await emit(a,"chat:send",{text:"moderation sample"})).ok,true);
+  const sample=await wait(()=>b.state.messages.find(m=>m.text==="moderation sample"));
+  assert.equal((await emit(b,"report:send",{id:sample.id,reason:"Moderation test"})).ok,true);
+  const removal={method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"remove-message",id:sample.id})};
+  assert.equal((await mf.dispatchFetch(origin+"/api/admin/action",removal)).status,401);
+  const admin={Authorization:"Bearer "+"test-admin-secret-local-only-".repeat(2)};
+  assert.equal((await mf.dispatchFetch(origin+"/api/admin/action",{...removal,headers:{...removal.headers,...admin}})).status,200);
+  await wait(()=>!a.state.messages.some(m=>m.id===sample.id)&&!b.state.messages.some(m=>m.id===sample.id));
+  const reports=await (await mf.dispatchFetch(origin+"/api/admin/reports",{headers:admin})).json();
+  assert.ok(reports.reports.some(r=>r.messageId===sample.id&&r.evidence.text==="moderation sample"));
   assert.equal((await emit(a,"world:contribute",{x:1,y:1,type:"tree"})).ok,true);
   await wait(()=>b.state.world.placements.length===1);
   assert.equal((await emit(a,"world:contribute",{x:2,y:2,type:"flower"})).ok,false);
@@ -50,5 +65,6 @@ try{
   mf=makeRuntime();await mf.ready;
   const again=await guest(c);
   assert.equal(again.id,a.id);assert(again.state.messages.some(m=>m.text==="hello from Cloudflare"));assert.equal(again.state.world.placements.length,1);
-  console.log("Cloudflare local runtime passed: auth, two WebSockets, chat, shared world, vote, reconnect and SQLite persistence after restart");
+  assert.ok(!again.state.messages.some(m=>m.text==="moderation sample"));
+  console.log("Cloudflare local runtime passed: auth, two WebSockets, chat, undo block, preserved report evidence, removal, shared world, vote, reconnect and SQLite persistence after restart");
 }finally{for(const ws of sockets){try{ws.close()}catch{}}await mf.dispose();await rm(persist,{recursive:true,force:true});}

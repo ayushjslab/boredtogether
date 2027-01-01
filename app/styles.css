@@ -316,3 +316,15 @@ input:not([type=checkbox]),select,textarea{border:1px solid #cfc1b2;border-radiu
  .lounge-heading{flex-wrap:wrap;gap:5px}
  .heading-tools{margin-left:auto}
 }
+
+/* Safe, touch-friendly moderation controls. */
+.guest-roster li .roster-block{font-size:12px;padding:6px 9px}
+.blocked-list{border:1px solid var(--line);border-radius:10px;margin:14px 0;overflow:hidden}
+.blocked-list summary{padding:12px;font-weight:650;font-size:13px}
+.blocked-list ul{list-style:none;margin:0;padding:0 10px;max-height:170px;overflow:auto}
+.blocked-list li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:13px}
+.blocked-list li span{overflow-wrap:anywhere}
+.report-dialog p{font-size:14px;color:var(--muted);line-height:1.55;margin-bottom:12px}
+.report-dialog textarea{display:block;width:100%;min-height:100px;resize:vertical;margin:7px 0 14px;font-size:16px;padding:10px}
+.report-dialog label{font-size:14px;font-weight:600}
+.mod-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}

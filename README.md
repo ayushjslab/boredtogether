@@ -17,11 +17,11 @@ Open http://localhost:3000 in two independent browser profiles. With no database
 ## What is included
 
 - Responsive, original pixel café with movement, seats, avatars, moods and gestures.
-- Signed guest sessions with self-declared 18+ consent, public chat, replies, reactions, mentions, typing indicators, blocking and reporting.
+- Signed guest sessions with self-declared 18+ consent, public chat, replies, reactions, mentions, typing indicators, reversible blocking and reporting.
 - Server-controlled boredom voting, expiry, disconnect handling, cooldown and five optional activities.
 - Daily shared world with one contribution per guest per UTC day, archived SVGs and a gallery.
 - Topic wall, moderated guestbook, optional recurring event, aggregate daily summary and shareable summary card.
-- Operator moderation at `/admin`, privacy and community guidelines.
+- Operator moderation and live message removal at `/admin`, privacy and community guidelines.
 - PostgreSQL migrations, Docker deployment, tests and operational documentation.
 
 ## Verify

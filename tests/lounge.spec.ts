@@ -131,3 +131,42 @@ test("phone navigation keeps chat, invite, and activities usable without overflo
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
  } finally {await context.close();}
 });
+
+test("returning guests re-enter directly and can report, block and unblock from the phone",async({browser})=>{
+ const desktop=await browser.newContext({viewport:{width:1440,height:900}});
+ const mobile=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+ const a=await desktop.newPage(), b=await mobile.newPage();
+ try {
+  for(const p of [a,b]){
+   await p.goto("/");
+   await p.getByRole("button",{name:/Let's be bored together/}).click();
+   await p.getByLabel("I am 18 or older.").check();
+   await p.getByLabel(/I accept the/).check();
+   await p.getByRole("button",{name:"Enter the lounge"}).click();
+   await expect(p.getByText("Live",{exact:true})).toBeVisible();
+  }
+  await a.getByRole("textbox",{name:"Chat message"}).fill("A message for the moderation flow");
+  await a.getByRole("button",{name:"Send",exact:true}).click();
+  const message=b.locator("article").filter({hasText:"A message for the moderation flow"});
+  await expect(message).toBeVisible();
+  await message.locator("summary").click();
+  await message.getByRole("button",{name:"Report",exact:true}).click();
+  await expect(b.getByRole("dialog",{name:"Report a message"})).toBeVisible();
+  await b.getByLabel("Report reason").fill("Testing the report flow");
+  await b.getByRole("button",{name:"Send report"}).click();
+  await expect(b.getByText("Report sent for review")).toBeVisible();
+  await message.locator("summary").click();
+  await message.getByRole("button",{name:"Block",exact:true}).click();
+  await expect(message).toHaveCount(0);
+  await b.getByRole("button",{name:"Your guest"}).click();
+  await b.getByText("Blocked guests (1)",{exact:true}).click();
+  await b.getByRole("button",{name:"Unblock",exact:true}).click();
+  await b.getByRole("button",{name:"Close guest settings"}).click();
+  await expect(message).toBeVisible();
+  await b.goto("/");
+  await b.getByRole("button",{name:/Let's be bored together/}).click();
+  await expect(b).toHaveURL(/\/lounge/);
+  await expect(b.getByText("Live",{exact:true})).toBeVisible();
+  await expect(b.getByRole("dialog")).toHaveCount(0);
+ }finally{await desktop.close();await mobile.close();}
+});

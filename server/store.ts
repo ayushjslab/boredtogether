@@ -15,8 +15,10 @@ export interface Store {
   reviewNote(id: string, status: string): Promise<void>;
   blocks(id: string): Promise<string[]>;
   block(id: string, target: string): Promise<void>;
+  unblock(id: string, target: string): Promise<void>;
   messages(): Promise<Message[]>;
   message(m: Message): Promise<void>;
+  removeMessage(id: string): Promise<void>;
   react(m: Message): Promise<void>;
   report(r: Report): Promise<void>;
   reports(): Promise<Report[]>;
@@ -41,6 +43,7 @@ export class MemoryStore implements Store {
   async reviewNote(id: string, status: string) { const n=this.notesList.find(n=>n.id===id); if(n) n.status=status; } private blocked = new Map<string, Set<string>>();
   async blocks(id: string) { return [...(this.blocked.get(id) ?? [])]; }
   async block(id: string, target: string) { const s = this.blocked.get(id) ?? new Set<string>(); s.add(target); this.blocked.set(id,s); }
+  async unblock(id: string, target: string) { this.blocked.get(id)?.delete(target); }
   async guest(id: string) { return this.guests.get(id) ?? null; }
   async saveGuest(g: Guest) { this.guests.set(g.id, { ...g }); }
   async banned(id: string) { return (this.bans.get(id) ?? 0) > Date.now(); }
@@ -48,6 +51,7 @@ export class MemoryStore implements Store {
   async visit(id: string, day: string) { this.visits.add(day + id); const c=this.guests.get(id)?.country; if(c)this.visitCountries.set(day+id,c); else this.visitCountries.delete(day+id); }
   async messages() { return this.msgs.filter(m => m.created > Date.now() - 86400000).slice(-100); }
   async message(m: Message) { this.msgs.push(m); }
+  async removeMessage(id: string) { this.msgs = this.msgs.filter(m=>m.id!==id); }
   async react(m: Message) { const i = this.msgs.findIndex(x => x.id === m.id); if (i >= 0) this.msgs[i] = structuredClone(m); }
   async report(r: Report) { this.rs.push(r); }
   async reports() { return this.rs.filter(r => r.status === "open").slice(-100).reverse(); }
@@ -81,6 +85,7 @@ export class PgStore implements Store {
   async reviewNote(id: string, status: string) { await this.pool.query("UPDATE guest_notes SET status=$2 WHERE id=$1",[id,status]); }
   async blocks(id: string): Promise<string[]> { const r = await this.pool.query("SELECT target_id FROM blocks WHERE guest_id=$1", [id]); return r.rows.map(v=>v.target_id); }
   async block(id: string, target: string) { await this.pool.query("INSERT INTO blocks(guest_id,target_id) VALUES($1,$2) ON CONFLICT DO NOTHING", [id,target]); }
+  async unblock(id: string, target: string) { await this.pool.query("DELETE FROM blocks WHERE guest_id=$1 AND target_id=$2", [id,target]); }
   async check() { await this.pool.query("SELECT 1 FROM guests LIMIT 1"); }
   async guest(id: string): Promise<Guest | null> {
     const r = await this.pool.query("SELECT id,name,avatar,mood,country FROM guests WHERE id=$1", [id]); return r.rows[0] ?? null;
@@ -94,6 +99,7 @@ export class PgStore implements Store {
     return r.rows.reverse().map(v => ({id:v.id,author:v.author,text:v.body,replyTo:v.reply_to,created:+v.created_at,reactions:v.reactions}));
   }
   async message(m: Message) { await this.pool.query("INSERT INTO messages(id,guest_id,author,body,reply_to,created_at,reactions) VALUES($1,$2,$3,$4,$5,$6,$7)", [m.id,m.author.id,JSON.stringify(m.author),m.text,m.replyTo,new Date(m.created),JSON.stringify(m.reactions)]); }
+  async removeMessage(id: string) { await this.pool.query("DELETE FROM messages WHERE id=$1", [id]); }
   async react(m: Message) { await this.pool.query("UPDATE messages SET reactions=$2 WHERE id=$1", [m.id,JSON.stringify(m.reactions)]); }
   async report(r: Report) { await this.pool.query("INSERT INTO reports(id,reporter_id,message_id,target_id,reason,evidence) VALUES($1,$2,$3,$4,$5,$6)", [r.id,r.reporter,r.messageId,r.target,r.reason,JSON.stringify(r.evidence)]); }
   async reports(): Promise<Report[]> {
