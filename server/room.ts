@@ -18,7 +18,7 @@ export async function createRoom(store: Store, config: {capacity: number; cooldo
 const {capacity, cooldown} = config;
 const engine = new ActivityEngine(cooldown);
 const scheduledType = config.eventActivity || "great-divide";
-if (!(scheduledType in definitions)) throw new Error("Invalid EVENT_ACTIVITY");
+if (!Object.hasOwn(definitions, scheduledType)) throw new Error("Invalid EVENT_ACTIVITY");
 await store.archive(utcDay());
 let messages: Message[] = await store.messages();
 let publicNotes = (await store.notes("approved")).map(({id,text})=>({id,text}));
@@ -45,20 +45,35 @@ function enqueue(fn: () => Promise<void> | void) {
   work = p.catch(e => { console.error("Room operation failed", e instanceof Error ? e.message : "unknown"); });
   return p;
 }
-function active() { return new Set([...members].filter(([,m]) => Date.now() - m.seen < 70000).map(([id])=>id)); }
-function stateFor(id: string): RoomState {
-  const now = Date.now(), ids = active(), m = members.get(id);
+function active(now = Date.now()) {
+  return new Set([...members].filter(([,m]) => now - m.seen < 70000).map(([id])=>id));
+}
+function publishState() {
+  const now = Date.now();
+  const ids = active(now);
   engine.prune(ids, now);
-  return {
-    environment: new Date(now).getUTCHours() >= 7 && new Date(now).getUTCHours() < 19 ? "day" : "night",
-    notes: publicNotes,
-    topics: topics.map(t=>({id:t.id,text:t.text,votes:t.votes.size,voted:t.votes.has(id)})).sort((a,b)=>b.votes-a.votes),
-    people: [...members.values()].map(m=>m.person),
-    messages: messages.filter(x=>x.created > now-86400000 && !m?.blocks.has(x.author.id)),
-    bored: { votes: engine.voteCount(), required: threshold(ids.size), voted: engine.voting(id), cooldownUntil: engine.cooldownUntil },
-    activity: engine.view(id,now), world: currentWorld,
-    nextEvent: nextScheduled(now)
-  };
+  const hour = new Date(now).getUTCHours();
+  const people = [...members.values()].map(m => m.person);
+  const recent = messages.filter(message => message.created > now - 86_400_000);
+  const ranked = [...topics].sort((a, b) => b.votes.size - a.votes.size);
+  const required = threshold(ids.size);
+  const nextEvent = nextScheduled(now);
+
+  for (const [id, member] of members) {
+    if (!member.socket.connected) continue;
+    const state: RoomState = {
+      environment: hour >= 7 && hour < 19 ? "day" : "night",
+      notes: publicNotes,
+      topics: ranked.map(t => ({ id: t.id, text: t.text, votes: t.votes.size, voted: t.votes.has(id) })),
+      people,
+      messages: member.blocks.size ? recent.filter(m => !member.blocks.has(m.author.id)) : recent,
+      bored: { votes: engine.voteCount(), required, voted: engine.voting(id), cooldownUntil: engine.cooldownUntil },
+      activity: engine.view(id, now),
+      world: currentWorld,
+      nextEvent
+    };
+    member.socket.emit("room:state", state);
+  }
 }
 let currentWorld = await store.world(utcDay());
 function nextScheduled(now: number) {
@@ -74,7 +89,7 @@ function broadcast() {
   if (broadcastTimer) return;
   broadcastTimer = setTimeout(() => {
     broadcastTimer = undefined;
-    for (const [id,m] of members) if (m.socket.connected) m.socket.emit("room:state", stateFor(id));
+    publishState();
   }, 200);
 }
 function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
@@ -84,15 +99,23 @@ function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
   if (members.size >= capacity && !members.has(id)) { socket.disconnect(true); return; }
   const previous = members.get(id);
   members.set(id,member);
-  if (previous) { void enqueue(()=>accountTime(id,previous,Date.now())).catch(()=>{}); previous.socket.disconnect(true); }
+  if (previous) {
+    typingUntil.delete(id);
+    void enqueue(() => accountTime(id, previous, member.accounted)).catch(() => {});
+    previous.socket.disconnect(true);
+  }
   void enqueue(async()=>{ await store.visit(id,utcDay()); broadcast(); }).catch(()=>{});
   function guarded<T>(key: string, max: number, ms: number, schema: z.ZodType<T>, payload: unknown, ack: Ack | undefined, fn: (data:T)=>Promise<void> | void) {
     if (typeof ack !== "function") return;
+    // Ignore stale connections and shed invalid or excess work before it reaches storage.
+    if (members.get(id) !== member) return ack({ok:false,error:"Session unavailable"});
+    if (!rate.allow(id+":"+key,max,ms)) return ack({ok:false,error:"Slow down a little"});
+    const parsed = schema.safeParse(payload);
+    if (!parsed.success) return ack({ok:false,error:"Invalid input"});
     void enqueue(async()=>{
-      if (members.get(id) !== member || await store.banned(id)) return ack({ok:false,error:"Session unavailable"});
-      if (!rate.allow(id+":"+key,max,ms)) return ack({ok:false,error:"Slow down a little"});
-      const parsed = schema.safeParse(payload);
-      if (!parsed.success) return ack({ok:false,error:"Invalid input"});
+      if (await store.banned(id) || members.get(id) !== member) {
+        return ack({ok:false,error:"Session unavailable"});
+      }
       try { await fn(parsed.data); ack({ok:true}); broadcast(); }
       catch (e) { ack({ok:false,error:e instanceof Error && /^(Reply unavailable|Please avoid repeating messages|Message violates community rules|Message unavailable|Guest unavailable|Seat occupied|Interaction unavailable|Voting is unavailable right now|No activity to join|Action unavailable|Solo activity unavailable|You already contributed today or that square is occupied|Please keep topics safe and link-free|Topic already on the wall|The topic wall is full for now|Topic unavailable)$/.test(e.message) ? e.message : "Action failed"}); }
     }).catch(()=>ack({ok:false,error:"Action failed"}));
@@ -179,7 +202,12 @@ function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
   socket.on("presence:heartbeat", ()=>{ if (members.get(id)===member) member.seen=Date.now(); });
   socket.on("disconnect",()=>{
     if (members.get(id)!==member) return;
-    members.delete(id); typingUntil.delete(id); engine.leave(id); void enqueue(()=>accountTime(id,member,Date.now())).catch(()=>{}); broadcast();
+    const disconnectedAt = Date.now();
+    members.delete(id);
+    typingUntil.delete(id);
+    engine.leave(id);
+    void enqueue(() => accountTime(id, member, disconnectedAt)).catch(() => {});
+    broadcast();
   });
 }
 const typingUntil = new Map<string,number>();

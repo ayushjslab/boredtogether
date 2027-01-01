@@ -16,6 +16,40 @@ export interface RoomConnection {
   connect():void;
   disconnect():void;
 }
+const ACK_TIMEOUT = 8000;
+
+// Socket.IO puts an error before the result when ackTimeout is enabled.
+// Adapt it here so both transports finish each action exactly once.
+function socketRoomConnection(): RoomConnection {
+  const socket = io({ autoConnect: false, ackTimeout: ACK_TIMEOUT });
+  function sender(volatile: boolean): RoomConnection["emit"] {
+    return (event, ...params) => {
+      const args: unknown[] = [...params];
+      const last = args.at(-1);
+      if (typeof last === "function") {
+        const ack = args.pop() as Ack;
+        if (!socket.connected) {
+          ack({ ok: false, error: "Reconnect to continue" });
+          return;
+        }
+        args.push((error: Error | null, result?: Parameters<Ack>[0]) => {
+          if (!error && result) ack(result);
+          else ack({ ok: false, error: socket.connected ? "The server did not respond" : "Disconnected" });
+        });
+      }
+      if (socket.connected) (volatile ? socket.volatile : socket).emit(event, ...args);
+    };
+  }
+  return {
+    get connected() { return socket.connected; },
+    on(event, listener) { socket.on<string>(event, listener); },
+    emit: sender(false),
+    volatile: { emit: sender(true) },
+    connect() { socket.connect(); },
+    disconnect() { socket.disconnect(); }
+  };
+}
+
 type Callback=(...args:unknown[])=>void;
 class NativeRoomConnection implements RoomConnection {
   private ws:WebSocket|null=null;
@@ -58,7 +92,7 @@ class NativeRoomConnection implements RoomConnection {
     if(!this.connected){callback?.({ok:false,error:"Reconnect to continue"});return;}
     const id=callback?++this.sequence:undefined;
     if(callback&&id!==undefined){
-      const timer=setTimeout(()=>{this.pending.delete(id);callback({ok:false,error:"The server did not respond"});},8000);
+      const timer=setTimeout(()=>{this.pending.delete(id);callback({ok:false,error:"The server did not respond"});},ACK_TIMEOUT);
       this.pending.set(id,{fn:callback,timer});
     }
     this.ws!.send(JSON.stringify({event,args,id}));
@@ -75,5 +109,5 @@ class NativeRoomConnection implements RoomConnection {
   }
 }
 export function createRoomConnection():RoomConnection {
-  return process.env.NEXT_PUBLIC_ROOM_TRANSPORT==="websocket"?new NativeRoomConnection():io({autoConnect:false}) as unknown as RoomConnection;
+  return process.env.NEXT_PUBLIC_ROOM_TRANSPORT==="websocket"?new NativeRoomConnection():socketRoomConnection();
 }
