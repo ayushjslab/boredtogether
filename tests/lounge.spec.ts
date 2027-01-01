@@ -127,6 +127,7 @@ test("phone navigation keeps chat, invite, and activities usable without overflo
   await nav.getByRole("button",{name:"Chat"}).click();
   await expect(page.getByRole("textbox",{name:"Chat message"})).toHaveValue("My unsent mobile draft");
   await page.setViewportSize({width:320,height:380});
+  await expect(page.locator(".lounge-shell")).toHaveAttribute("data-compact","true");
   await expect(page.getByRole("button",{name:"Send",exact:true})).toBeInViewport();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
  } finally {await context.close();}
@@ -252,6 +253,7 @@ test("Android keyboard viewport keeps chat composer at visible bottom",async({br
   // Mimic a keyboard that reduces the layout viewport.
   await page.setViewportSize({width:390,height:385});await expect(page.locator(".lounge-shell")).toHaveAttribute("data-keyboard","open");
   const check=async()=>page.evaluate(()=>{const composer=document.querySelector(".chat-form .compose")!.getBoundingClientRect();const history=document.querySelector(".message-scroll")!.getBoundingClientRect();const vv=window.visualViewport!;const bottom=vv.offsetTop+vv.height;return {bottomGap:bottom-composer.bottom,top:composer.top-vv.offsetTop,history:history.height,overflow:document.documentElement.scrollWidth>window.innerWidth};});
+  await expect.poll(async()=>{const r=await check();return r.bottomGap>=0&&r.bottomGap<24;}).toBe(true);
   let rect=await check();expect(rect.bottomGap).toBeGreaterThanOrEqual(0);expect(rect.bottomGap).toBeLessThan(24);expect(rect.top).toBeGreaterThan(0);expect(rect.history).toBeGreaterThan(60);expect(rect.overflow).toBe(false);
   // Mimic Android overlay/pan keyboards which expose a nonzero visual viewport offset.
   await page.setViewportSize({width:390,height:844});await page.evaluate(()=>{const vv=window.visualViewport!;Object.defineProperty(vv,"height",{configurable:true,get:()=>385});Object.defineProperty(vv,"offsetTop",{configurable:true,get:()=>150});vv.dispatchEvent(new Event("resize"));vv.dispatchEvent(new Event("scroll"));});await expect(page.locator(".lounge-shell")).toHaveAttribute("data-keyboard","open");

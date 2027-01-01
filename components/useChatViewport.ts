@@ -3,9 +3,9 @@ import {useEffect,useState,type RefObject} from "react";
 /** Keep a mobile chat inside the actual visible screen, not the layout viewport
  * under the virtual keyboard. Both resize-content and overlay keyboards work. */
 export function useChatViewport(active:boolean){
- const [keyboard,setKeyboard]=useState(false);
+ const [mode,setMode]=useState({keyboard:false,compact:false});
  useEffect(()=>{
-  if(!active){setKeyboard(false);return;}
+  if(!active){setMode({keyboard:false,compact:false});return;}
   const root=document.documentElement, viewport=window.visualViewport, mobile=window.matchMedia("(max-width:820px)");
   let frame=0, fullHeight=0, previousWidth=0;
   const measure=()=>{
@@ -18,9 +18,11 @@ export function useChatViewport(active:boolean){
    if(!previousWidth||Math.abs(width-previousWidth)>80){fullHeight=height;previousWidth=width;}
    if(!composing)fullHeight=Math.max(height,fullHeight);
    else if(height>fullHeight)fullHeight=height;
-   root.style.setProperty("--visible-height",`${Math.round(height)}px`);
-   root.style.setProperty("--visual-top",`${Math.round(top)}px`);
-   setKeyboard(mobile.matches&&composing&&(fullHeight-height>84||height<440));
+   root.style.setProperty("--visible-height",`${height}px`);
+   root.style.setProperty("--visual-top",`${top}px`);
+   const keyboard=mobile.matches&&composing&&(fullHeight-height>84||height<440);
+   const compact=mobile.matches&&(keyboard||height<480);
+   setMode(old=>old.keyboard===keyboard&&old.compact===compact?old:{keyboard,compact});
   };
   const schedule=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(measure);};
   measure();
@@ -29,7 +31,7 @@ export function useChatViewport(active:boolean){
   document.addEventListener("focusin",schedule);document.addEventListener("focusout",schedule);mobile.addEventListener("change",schedule);
   return()=>{cancelAnimationFrame(frame);viewport?.removeEventListener("resize",schedule);viewport?.removeEventListener("scroll",schedule);window.removeEventListener("resize",schedule);window.removeEventListener("orientationchange",schedule);document.removeEventListener("focusin",schedule);document.removeEventListener("focusout",schedule);mobile.removeEventListener("change",schedule);root.style.removeProperty("--visible-height");root.style.removeProperty("--visual-top");};
  },[active]);
- return keyboard;
+ return mode;
 }
 /** Preserve bottom-follow while the conversation's viewport shrinks or grows. */
 export function useKeepChatBottom(scroll:RefObject<HTMLDivElement|null>,following:RefObject<boolean>,active:boolean){

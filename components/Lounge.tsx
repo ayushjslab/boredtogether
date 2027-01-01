@@ -29,7 +29,7 @@ export function Lounge() {
 
  const usedIcebreakers=useRef(new Set<string>());
  const [mobileView,setMobileView]=useState<"chat"|"lounge"|"activities">("chat");
- const keyboard=useChatViewport(!!guest);
+ const {keyboard,compact}=useChatViewport(!!guest);
  const [roomFull,setRoomFull]=useState(false);
  const [shareLabel,setShareLabel]=useState("Invite");
  const [now,setNow]=useState(Date.now());
@@ -148,7 +148,7 @@ export function Lounge() {
  if(!loaded) return <main className="page-shell"><p>Opening the café…</p></main>;
  if(!guest) return <main className="page-shell empty-lounge"><h1>Come into the café.</h1><button className="primary" onClick={()=>setConsent(true)}>Enter the lounge →</button>
   {consent&&<Consent onClose={()=>setConsent(false)} onEnter={g=>{setGuest(g);setConsent(false);}}/>}</main>;
- return <main className="lounge-shell" data-view={mobileView} data-keyboard={keyboard?"open":"closed"}>
+ return <main className="lounge-shell" data-view={mobileView} data-keyboard={keyboard?"open":"closed"} data-compact={compact?"true":"false"}>
   <div className="lounge-heading"><div><h1>The café lounge</h1></div>
    <div className="heading-tools"><span className="live-count"><i className={"live-dot "+(status!=="Connected"?"offline":"")}/>{connected ? (room?.people.length ?? 0)+" / "+(room?.capacity ?? ROOM_CAPACITY)+" here" : status}</span>
    <button className="secondary invite-button" onClick={invite} aria-label="Invite a friend">{shareLabel}</button>

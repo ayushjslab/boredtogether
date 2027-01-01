@@ -368,16 +368,23 @@ input:not([type=checkbox]),select,textarea{border:1px solid #cfc1b2;border-radiu
  .lounge-shell[data-view=chat] .chat-form .compose input,.lounge-shell[data-view=chat] .chat-form .compose button{min-height:44px}
  .lounge-shell[data-view=chat] .typing:empty{min-height:0;height:0}
  .lounge-shell[data-view=chat] .toast{position:absolute;top:8px;bottom:auto}
- /* A compact, keyboard-aware conversation view retains the message log and send bar. */
- body:has(.lounge-shell[data-view=chat][data-keyboard=open])>.site-header{display:none}
- .lounge-shell[data-view=chat][data-keyboard=open]{top:var(--visual-top,0px);height:var(--visible-height,100dvh);padding:4px 4px 3px}
- .lounge-shell[data-view=chat][data-keyboard=open] .lounge-heading,.lounge-shell[data-view=chat][data-keyboard=open] .mobile-room-nav,.lounge-shell[data-view=chat][data-keyboard=open] .chat-title,.lounge-shell[data-view=chat][data-keyboard=open] .chat-disclaimer,.lounge-shell[data-view=chat][data-keyboard=open] .chat-starters,.lounge-shell[data-view=chat][data-keyboard=open] .chat-panel>.translation-setting,.lounge-shell[data-view=chat][data-keyboard=open] .chat-form>select,.lounge-shell[data-view=chat][data-keyboard=open] .friends-panel .chat-form>small{display:none}
- .lounge-shell[data-view=chat][data-keyboard=open] .chat-panel{padding:6px 8px;border-radius:10px;box-shadow:none}
- .lounge-shell[data-view=chat][data-keyboard=open] .chat-switch{margin-bottom:3px;padding-bottom:3px}
- .lounge-shell[data-view=chat][data-keyboard=open] .chat-switch button{min-height:30px;padding:5px 7px}
- .lounge-shell[data-view=chat][data-keyboard=open] .private-heading{gap:6px}
- .lounge-shell[data-view=chat][data-keyboard=open] .private-heading .secondary{min-height:34px;padding:4px 8px}
- .lounge-shell[data-view=chat][data-keyboard=open] .private-security{font-size:10px}
- .lounge-shell[data-view=chat][data-keyboard=open] .message{padding:5px 0}
- .lounge-shell[data-view=chat][data-keyboard=open] .connection-banner{margin:0 0 4px;padding:3px 5px}
+ /* Compact even on short landscape screens without the keyboard. Keep navigation
+    visible unless the keyboard is actually open. */
+ body:has(.lounge-shell[data-view=chat][data-compact=true])>.site-header{display:none}
+ .lounge-shell[data-view=chat][data-compact=true]{top:var(--visual-top,0px);height:var(--visible-height,100dvh);padding:4px 4px 10px}
+ .lounge-shell[data-view=chat][data-compact=true] .lounge-heading,.lounge-shell[data-view=chat][data-compact=true] .chat-title,.lounge-shell[data-view=chat][data-compact=true] .chat-disclaimer,.lounge-shell[data-view=chat][data-compact=true] .chat-starters,.lounge-shell[data-view=chat][data-compact=true] .chat-panel>.translation-setting,.lounge-shell[data-view=chat][data-compact=true] .chat-form>select,.lounge-shell[data-view=chat][data-compact=true] .friends-panel .chat-form>small{display:none}
+ .lounge-shell[data-view=chat][data-compact=true] .mobile-room-nav{margin:0 0 4px;padding:3px;min-height:0}
+ .lounge-shell[data-view=chat][data-compact=true] .mobile-room-nav button{min-height:32px;padding:3px}
+ .lounge-shell[data-view=chat][data-keyboard=open] .mobile-room-nav{display:none}
+ .lounge-shell[data-view=chat][data-compact=true] .chat-panel{padding:5px 8px 8px;border-radius:10px;box-shadow:none}
+ .lounge-shell[data-view=chat][data-compact=true] .chat-switch{margin-bottom:3px;padding-bottom:3px}
+ .lounge-shell[data-view=chat][data-compact=true] .chat-switch button{min-height:30px;padding:5px 7px}
+ .lounge-shell[data-view=chat][data-compact=true] .private-heading{gap:6px}
+ .lounge-shell[data-view=chat][data-compact=true] .private-heading .secondary{min-height:34px;padding:4px 8px}
+ .lounge-shell[data-view=chat][data-compact=true] .private-security{font-size:10px}
+ .lounge-shell[data-view=chat][data-compact=true] .message{padding:5px 0}
+ .lounge-shell[data-view=chat][data-compact=true] .connection-banner{margin:0 0 4px;padding:3px 5px}
+ .lounge-shell[data-view=chat][data-compact=true] .chat-form{margin-top:auto}
+ .lounge-shell[data-view=chat][data-compact=true] .friends-panel[data-conversation=list]{overflow:auto;overscroll-behavior:contain}
+ .lounge-shell[data-view=chat][data-compact=true] .friends-panel[data-conversation=list] .friends-list{flex:none;overflow:visible}
 }
