@@ -26,6 +26,8 @@ Open http://localhost:3000 in two independent browser profiles. With no database
 
 ## Verify
 
+GitHub Actions runs the Node and Cloudflare checks on pull requests and pushes to `main`. The jobs use a temporary PostgreSQL service and a local Worker runtime. They require no deployment secrets.
+
 ```sh
 npm run typecheck
 npm test
@@ -33,21 +35,33 @@ npm run build
 npx playwright install chromium
 npm run test:e2e
 npm run test:load
+npm run typecheck:cloudflare
+npm run test:cloudflare
 ```
 
-For the PostgreSQL integration test, use a **disposable** migrated database:
+For PostgreSQL tests, export `DATABASE_URL` in your shell pointing to a **fresh, disposable database**. The test role needs permission to create a temporary schema.
 
 ```sh
-DATABASE_URL=postgres://... npm run migrate
-TEST_DATABASE_URL=postgres://... npm run test:postgres
+npm run migrate -- --dry-run
+npm run migrate
+TEST_DATABASE_URL="$DATABASE_URL" npm run test:postgres
 ```
 
 The PostgreSQL test writes test data. Never point it at production. The browser test supports `CHROMIUM_PATH` for a locally installed Chromium binary. The load test uses local synthetic test clients only.
 
+## Database changes
+
+Add new migrations under `migrations/` using a unique three-digit prefix and a descriptive name such as `003_add_topic_index.sql`. Keep existing migration names and contents unchanged. The runner compares the ordered filenames with the applied history, then executes all pending files in one transaction. Leave transaction control to the runner. Use only SQL that can run inside a transaction.
+
+Run `npm run migrate -- --dry-run` against a staging copy to execute the SQL and roll back the batch. This takes real database locks. Use `npm run migrate` to apply pending migrations. For a large existing database, schedule index creation during a low-traffic window because the new indexes can block writes during creation. Cloudflare manages its SQLite schema separately.
+
 ## Deploy
+
+### Cloudflare
 
 For Cloudflare Workers with SQLite-backed Durable Objects, see [Cloudflare deployment](docs/cloudflare.md). Builds use `npm run build:cloudflare` and `npx wrangler deploy`. This target requires no external database.
 
+### Node and PostgreSQL
 
 Use a single persistent Node web service and managed PostgreSQL. Render supports inbound WebSockets. Deploy from the repository as a Render **Web Service**, with build command `npm ci && npm run build` and start command `npm run migrate && npm start`. Alternatively build the included Dockerfile. Configure the secrets and HTTPS origin as described in [deployment](docs/deployment.md).
 

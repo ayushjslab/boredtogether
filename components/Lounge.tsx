@@ -1,4 +1,5 @@
 "use client";
+import { useChatComposer } from "./useChatComposer";
 import { countryCodes } from "../lib/countries";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoomConnection, type RoomConnection } from "../lib/room-client";
@@ -14,14 +15,17 @@ export function Lounge() {
  const [guest,setGuest]=useState<Guest|null>(null), [loaded,setLoaded]=useState(false), [consent,setConsent]=useState(false);
  const [room,setRoom]=useState<RoomState|null>(null), [status,setStatus]=useState("Connecting"), [notice,setNotice]=useState("");
  const socket=useRef<RoomConnection|null>(null);
- const [draft,setDraft]=useState(""), [reply,setReply]=useState<string|null>(null), [unread,setUnread]=useState(false);
+ const [unread,setUnread]=useState(false);
  const [country,setCountry]=useState("");
  const [profileOpen,setProfileOpen]=useState(false), [name,setName]=useState(""), [avatar,setAvatar]=useState<Avatar>("peach"), [mood,setMood]=useState("");
  const [topic,setTopic]=useState(""), [note,setNote]=useState("");
  const [tab,setTab]=useState<"activity"|"world"|"topics"|"guestbook">("activity"), [solo,setSolo]=useState<ActivityType>("mystery-button");
- const scroll=useRef<HTMLDivElement>(null), nearBottom=useRef(true), lastMessage=useRef(""), typingTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+ const scroll=useRef<HTMLDivElement>(null), nearBottom=useRef(true), lastMessage=useRef("");
  const noticeTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
  const flash=useCallback((s:string)=>{setNotice(s); if(noticeTimer.current) clearTimeout(noticeTimer.current); noticeTimer.current=setTimeout(()=>setNotice(""),3500);},[]);
+ const { draft, reply, setReply, sending, send, typing } = useChatComposer(socket, flash);
+ const connected = status === "Connected";
+ useEffect(() => () => { if (noticeTimer.current) clearTimeout(noticeTimer.current); }, []);
  useEffect(()=>{
   let live=true;
   fetch("/api/session",{cache:"no-store"}).then(r=>r.json()).then(d=>{if(live){setGuest(d.guest);setConsent(!d.guest);}}).catch(()=>{if(live)setConsent(true);}).finally(()=>{if(live)setLoaded(true);});
@@ -30,17 +34,17 @@ export function Lounge() {
  useEffect(()=>{
   if(!guest?.id) return;
   const s=createRoomConnection(); socket.current=s;
-  s.on("connect",()=>{setStatus("Connected");s.emit("presence:heartbeat");});
+  s.on("connect",()=>{setStatus("Connecting");s.emit("presence:heartbeat");});
   s.on("disconnect",()=>setStatus("Disconnected"));
   s.on("connect_error",e=>{setStatus("Connection failed");flash(e.message);});
-  s.on("room:state",setRoom);
+  s.on("room:state",state=>{setRoom(state);setStatus("Connected");});
   s.on("room:notice",flash);
   s.on("avatar:gesture",d=>{if(d.from!==guest.id) flash("Someone sent "+d.emoji);});
   s.connect();
   const beat=setInterval(()=>{if(s.connected)s.emit("presence:heartbeat");},20000);
   const online=()=>{if(!s.connected)s.connect();};
   window.addEventListener("online",online);
-  return ()=>{clearInterval(beat);window.removeEventListener("online",online);s.disconnect();socket.current=null;};
+  return ()=>{clearInterval(beat);window.removeEventListener("online",online);socket.current=null;s.disconnect();};
  },[guest?.id,flash]);
  useEffect(()=>{
   const id=room?.messages.at(-1)?.id || "";
@@ -52,33 +56,23 @@ export function Lounge() {
  },[room?.messages]);
  function action(fn:(ack:Ack)=>void) {
   if(!socket.current?.connected) {flash("Reconnect to continue");return;}
-  let done=false;
-  const t=setTimeout(()=>{if(!done)flash("The server did not respond");},8000);
-  fn(r=>{done=true;clearTimeout(t);if(!r.ok)flash(r.error || "Action failed");});
+  fn(r=>{if(!r.ok)flash(r.error || "Action failed");});
  }
  const move=useCallback((x:number,y:number)=>{const s=socket.current;if(s?.connected) s.volatile.emit("avatar:move",{x,y},()=>{});},[]);
- function send() {
-  const text=draft.trim(); if(!text)return;
-  action(ack=>socket.current!.emit("chat:send",{text,replyTo:reply || undefined},r=>{if(r.ok){setDraft("");setReply(null);socket.current?.emit("chat:typing",false);}ack(r);}));
- }
- function typing(v:string) {
-  setDraft(v); socket.current?.emit("chat:typing",!!v);
-  if(typingTimer.current)clearTimeout(typingTimer.current);
-  typingTimer.current=setTimeout(()=>socket.current?.emit("chat:typing",false),2500);
- }
  function openProfile() {
   const p=room?.people.find(p=>p.id===guest?.id) || guest;
   if(p){setName(p.name);setAvatar(p.avatar);setMood(p.mood);setCountry(guest?.country || "");setProfileOpen(true);}
  }
  const me=room?.people.find(p=>p.id===guest?.id);
+ const typists = room?.people.filter(p => p.id !== guest?.id && p.typing).map(p => p.name) ?? [];
  if(!loaded) return <main className="page-shell"><p>Opening the café…</p></main>;
  if(!guest) return <main className="page-shell empty-lounge"><h1>Come into the café.</h1><button className="primary" onClick={()=>setConsent(true)}>Enter the lounge →</button>
   {consent&&<Consent onClose={()=>setConsent(false)} onEnter={g=>{setGuest(g);setConsent(false);}}/>}</main>;
  return <main className="lounge-shell">
   <div className="lounge-heading"><div><div className="eyebrow">The shared space</div><h1>The café lounge</h1></div>
-   <div className="heading-tools"><span className="live-count"><i className={"live-dot "+(status!=="Connected"?"offline":"")}/>{room?.people.length ?? 0} here</span>
+   <div className="heading-tools"><span className="live-count"><i className={"live-dot "+(status!=="Connected"?"offline":"")}/>{connected ? (room?.people.length ?? 0)+" here" : status}</span>
    <button className="secondary" onClick={openProfile}><PixelAvatar avatar={me?.avatar || guest.avatar} size={25}/> Your guest</button></div></div>
-  {status!=="Connected"&&<div className="connection-banner" role="status">{status}. <button onClick={()=>socket.current?.connect()}>Reconnect</button></div>}
+  {!connected && status!=="Connecting" && <div className="connection-banner" role="status">Chat is paused. Your draft is still here. <button onClick={()=>socket.current?.connect()}>Reconnect</button></div>}
   {notice&&<div className="toast" role="status">{notice}</div>}
   <div className="lounge-layout">
    <section className="lounge-left" aria-label="Shared lounge">
@@ -119,13 +113,13 @@ export function Lounge() {
       }}>Copy invite link</button><a href="https://neal.fun/" target="_blank" rel="noreferrer">Explore Neal.fun ↗</a><a href="https://www.zooniverse.org/" target="_blank" rel="noreferrer">Explore Zooniverse ↗</a></div>}
     </section> : tab==="guestbook" ? <section className="activity-panel"><div className="eyebrow">For future visitors</div><h2>Guestbook</h2>
       {room?.notes.length ? room.notes.map(n=><p className="clue" key={n.id}>{n.text}</p>) : <p>No approved notes yet.</p>}
-      <form className="compose" onSubmit={e=>{e.preventDefault();action(a=>socket.current!.emit("note:submit",note,r=>{if(r.ok){setNote("");flash("Sent for moderator review");}a(r);}));}}>
+      <form className="compose" onSubmit={e=>{e.preventDefault();action(a=>socket.current!.emit("note:submit",note,r=>{if(r.ok){setNote(current=>current===note?"":current);flash("Sent for moderator review");}a(r);}));}}>
        <input placeholder="Leave a short note…" aria-label="Guestbook note" maxLength={240} value={note} onChange={e=>setNote(e.target.value)}/>
        <button className="secondary" disabled={note.trim().length<5}>Submit</button>
       </form><small>Notes appear after review and remain for up to seven days.</small>
     </section> : tab==="topics" ? <section className="activity-panel"><div className="eyebrow">Conversation starters</div><h2>Topic wall</h2>
       <div className="topic-list">{room?.topics.map(t=><button key={t.id} className={t.voted?"selected":""} onClick={()=>action(a=>socket.current!.emit("topic:vote",t.id,a))}><span>{t.text}</span><b>↑ {t.votes}</b></button>)}</div>
-      <form className="compose" onSubmit={e=>{e.preventDefault();action(a=>socket.current!.emit("topic:submit",topic,r=>{if(r.ok)setTopic("");a(r);}));}}>
+      <form className="compose" onSubmit={e=>{e.preventDefault();action(a=>socket.current!.emit("topic:submit",topic,r=>{if(r.ok)setTopic(current=>current===topic?"":current);a(r);}));}}>
        <input placeholder="Suggest a topic…" aria-label="Suggest a topic" maxLength={120} value={topic} onChange={e=>setTopic(e.target.value)}/><button className="secondary" disabled={topic.trim().length<5}>Post</button>
       </form><small>Topics are public and expire after two hours.</small>
     </section> : <section className="activity-panel"><div className="eyebrow">UTC daily creation</div><h2>Build today's world</h2>
@@ -133,10 +127,10 @@ export function Lounge() {
     </section>}
    </section>
    <section className="chat-panel" aria-label="Public chat">
-    <div className="chat-title"><h2>Public chat</h2><span className="live-count"><i className="live-dot"/>Live</span></div>
+    <div className="chat-title"><h2>Public chat</h2><span className="live-count"><i className={connected ? "live-dot" : "live-dot offline"}/>{connected ? "Live" : status==="Connecting" ? "Joining…" : "Offline"}</span></div>
     <p className="chat-disclaimer">Messages are visible to everyone in the lounge.</p>
-    <div className="message-scroll" ref={scroll} onScroll={()=>{const el=scroll.current;if(!el)return;nearBottom.current=el.scrollHeight-el.scrollTop-el.clientHeight<45;if(nearBottom.current)setUnread(false);}}>
-     {!room?.messages.length&&<div className="chat-empty">The chat is quiet.<br/>Say the first hello.</div>}
+    <div className="message-scroll" role="log" aria-label="Chat history" aria-relevant="additions" ref={scroll} onScroll={()=>{const el=scroll.current;if(!el)return;nearBottom.current=el.scrollHeight-el.scrollTop-el.clientHeight<45;if(nearBottom.current)setUnread(false);}}>
+     {connected&&!room?.messages.length&&<div className="chat-empty">The chat is quiet.<br/>Say the first hello.</div>}
      {room?.messages.map(m=><article className="message" key={m.id}>
       <PixelAvatar avatar={m.author.avatar} size={30}/><div className="message-body">
        <div className="message-meta"><strong>{m.author.name}</strong><time>{new Date(m.created).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}</time></div>
@@ -144,8 +138,12 @@ export function Lounge() {
        <p>{m.text.split(/(@[\p{L}\p{N}_-]+)/u).map((t,i)=>t.startsWith("@")?<b className="mention" key={i}>{t}</b>:t)}</p>
        <div className="message-actions">
         {reactions.filter(e=>m.reactions[e]?.length).map(e=><button key={e} onClick={()=>action(a=>socket.current!.emit("chat:react",{id:m.id,emoji:e},a))}>{e} {m.reactions[e].length}</button>)}
-        <details><summary>•••</summary><div className="message-menu">
-         <button onClick={()=>setReply(m.id)}>Reply</button>
+        <details><summary aria-label={"Actions for "+m.author.name}>•••</summary><div className="message-menu">
+         <button onClick={event=>{
+          event.currentTarget.closest("details")?.removeAttribute("open");
+          setReply(m.id);
+          document.getElementById("chat-message")?.focus();
+         }}>Reply</button>
          {reactions.map(e=><button key={e} onClick={()=>action(a=>socket.current!.emit("chat:react",{id:m.id,emoji:e},a))}>{e}</button>)}
          {m.author.id!==guest.id&&<><button onClick={()=>action(a=>socket.current!.emit("avatar:gesture",{emoji:"👋",target:m.author.id},a))}>Wave</button>
           <button onClick={()=>action(a=>socket.current!.emit("user:block",m.author.id,a))}>Block</button>
@@ -156,11 +154,11 @@ export function Lounge() {
      </article>)}
     </div>
     {unread&&<button className="unread" onClick={()=>{if(scroll.current)scroll.current.scrollTop=scroll.current.scrollHeight;setUnread(false);}}>New messages ↓</button>}
-    <div className="typing">{room?.people.filter(p=>p.id!==guest.id&&p.typing).map(p=>p.name).join(", ")}{room?.people.some(p=>p.id!==guest.id&&p.typing)?" typing…":""}</div>
+    <div className="typing">{connected && typists.length>0 && (typists.length>2 ? "Several guests are typing…" : typists.join(" and ")+(typists.length===1?" is":" are")+" typing…")}</div>
     <form className="chat-form" onSubmit={e=>{e.preventDefault();send();}}>
-     {reply&&<div className="reply-preview">Replying to a message <button type="button" onClick={()=>setReply(null)}>×</button></div>}
-     <div className="compose"><input aria-label="Chat message" placeholder="Write a message…" maxLength={500} value={draft} onChange={e=>typing(e.target.value)}/>
-      <button className="primary" disabled={!draft.trim()||status!=="Connected"}>Send</button></div>
+     {reply&&<div className="reply-preview">Replying to {room?.messages.find(m=>m.id===reply)?.author.name || "an earlier message"} <button type="button" aria-label="Cancel reply" onClick={()=>setReply(null)}>×</button></div>}
+     <div className="compose"><input id="chat-message" aria-label="Chat message" placeholder="Write a message…" maxLength={500} value={draft} onChange={e=>typing(e.target.value)}/>
+      <button className="primary" disabled={!draft.trim()||!connected||sending}>{sending?"Sending…":"Send"}</button></div>
      <select aria-label="Mention a guest" value="" onChange={e=>typing(draft+"@"+e.target.value+" ")}>
       <option value="" disabled>Mention someone</option>{room?.people.filter(p=>p.id!==guest.id).map(p=><option key={p.id} value={p.name}>{p.name}</option>)}
      </select>

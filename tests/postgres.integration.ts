@@ -1,3 +1,5 @@
+import { Pool } from "pg";
+import { loadMigrations, migrate } from "../server/migrations";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -23,4 +25,61 @@ test("PostgreSQL persistence on a disposable migrated database",{skip:!process.e
   await s.ban(other.id,Date.now()+60000);assert.equal(await s.banned(other.id),true);
   assert.ok((await s.stats(day)).seconds>=12);
  } finally {await s.close();}
+});
+
+test("migration dry runs, racing upgrades and failed batches leave consistent history",
+ {skip: !process.env.TEST_DATABASE_URL}, async () => {
+  const schema = "test_" + randomUUID().replaceAll("-", "");
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL, options: "-c search_path=" + schema });
+  try {
+    await pool.query("CREATE SCHEMA " + schema);
+    const all = await loadMigrations();
+    const names = all.map(m => m.name);
+    const tables = async () => (await pool.query(
+      "SELECT tablename FROM pg_tables WHERE schemaname=$1", [schema]
+    )).rows.map(row => row.tablename);
+    assert.deepEqual(await migrate(pool, all, true), names);
+    assert.deepEqual(await tables(), []);
+
+    await migrate(pool, all.slice(0, 1));
+    const results = await Promise.all([migrate(pool, all), migrate(pool, all)]);
+    assert.deepEqual(results.flat(), names.slice(1));
+    assert.deepEqual(await migrate(pool, all), []);
+    await assert.rejects(migrate(pool, all.slice(1)), /history differs/);
+
+    await assert.rejects(migrate(pool, [
+      ...all,
+      { name: "test_create", sql: "CREATE TABLE rollback_probe (id integer)" },
+      { name: "test_fail", sql: "SELECT 1/0" }
+    ]), { code: "22012" });
+    assert.ok(!(await tables()).includes("rollback_probe"));
+    assert.deepEqual(await migrate(pool, all), []);
+  } finally {
+    try { await pool.query("DROP SCHEMA IF EXISTS " + schema + " CASCADE"); }
+    finally { await pool.end(); }
+  }
+});
+
+test("daily summary respects UTC boundaries and hides small country groups",
+ {skip: !process.env.TEST_DATABASE_URL}, async () => {
+  const store = new PgStore(process.env.TEST_DATABASE_URL!);
+  const day = "2002-01-02";
+  const midnight = Date.parse(day + "T00:00:00Z");
+  try {
+    for (const offset of [-1, 0, 86_399_999, 86_400_000]) {
+      const end = midnight + offset;
+      await store.result(randomUUID(), "great-divide", end - 1000, end, "test");
+    }
+    for (const country of ["IN", "IN", "IN", "IN", "IN", "FR", undefined]) {
+      const id = randomUUID();
+      await store.saveGuest({ id, country, name: "Test guest", avatar: "mint", mood: "" });
+      await store.visit(id, day);
+      await store.addTime(id, day, 2);
+    }
+    assert.deepEqual(await store.stats(day), {
+      visitors: 7, seconds: 14, contributions: 0, activities: 2, countries: [{ code: "IN", visitors: 5 }]
+    });
+  } finally {
+    await store.close();
+  }
 });

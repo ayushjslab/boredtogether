@@ -1,5 +1,4 @@
 import { Pool } from "pg";
-import { randomUUID } from "node:crypto";
 import type { Guest, Message, Placement, World } from "../lib/protocol";
 import { utcDay } from "../lib/protocol";
 export type Note = { id: string; guest: string; text: string; status: string; created: number };
@@ -111,13 +110,32 @@ export class PgStore implements Store {
     const r = await this.pool.query("INSERT INTO world_objects(day,guest_id,x,y,type) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING x", [day,id,p.x,p.y,p.type]);
     return !!r.rowCount;
   }
-  async archive(day: string) { await this.pool.query("UPDATE world_days SET archived=true WHERE day < $1", [day]); }
+  async archive(day: string) { await this.pool.query("UPDATE world_days SET archived=true WHERE NOT archived AND day < $1", [day]); }
   async gallery(): Promise<string[]> { const r = await this.pool.query("SELECT day::text AS day FROM world_days WHERE archived ORDER BY day DESC LIMIT 60"); return r.rows.map(v=>v.day); }
   async result(id: string, type: string, start: number, end: number, result: string) { await this.pool.query("INSERT INTO activity_results VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", [id,type,new Date(start),new Date(end),result]); }
   async stats(day: string) {
-    const r = await this.pool.query("SELECT (SELECT count(*) FROM visits WHERE day=$1) AS visitors, (SELECT count(*) FROM world_objects WHERE day=$1) AS contributions, (SELECT count(*) FROM activity_results WHERE (ended_at AT TIME ZONE 'UTC')::date=$1) AS activities, (SELECT coalesce(sum(seconds),0) FROM visits WHERE day=$1) AS seconds", [day]);
-    const c=await this.pool.query("SELECT country AS code,count(*) AS visitors FROM visits WHERE day=$1 AND country IS NOT NULL AND country<>'' GROUP BY country HAVING count(*)>=5 ORDER BY count(*) DESC",[day]);
-    return { countries:c.rows.map(v=>({code:v.code,visitors:+v.visitors})), visitors:+r.rows[0].visitors, contributions:+r.rows[0].contributions, activities:+r.rows[0].activities, seconds:+r.rows[0].seconds };
+    const start = Date.parse(day + "T00:00:00Z");
+    const end = start + 86_400_000;
+    // A single statement keeps every counter on the same database snapshot.
+    const { rows: [row] } = await this.pool.query<{
+      visitors: string; seconds: string; contributions: string; activities: string;
+      countries: { code: string; visitors: number }[];
+    }>(`
+      WITH daily AS (
+        SELECT country, count(*) AS visitors, sum(seconds) AS seconds
+        FROM visits WHERE day = $1 GROUP BY country
+      )
+      SELECT coalesce(sum(visitors), 0) AS visitors, coalesce(sum(seconds), 0) AS seconds,
+        coalesce(json_agg(json_build_object('code', country, 'visitors', visitors)
+          ORDER BY visitors DESC, country) FILTER (WHERE country <> '' AND visitors >= 5), '[]') AS countries,
+        (SELECT count(*) FROM world_objects WHERE day = $1) AS contributions,
+        (SELECT count(*) FROM activity_results WHERE ended_at >= $2 AND ended_at < $3) AS activities
+      FROM daily
+    `, [day, new Date(start), new Date(end)]);
+    return {
+      countries: row.countries, visitors: Number(row.visitors), contributions: Number(row.contributions),
+      activities: Number(row.activities), seconds: Number(row.seconds)
+    };
   }
   async prune() {
     await this.pool.query("DELETE FROM messages WHERE created_at < now()-interval '24 hours'");

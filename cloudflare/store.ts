@@ -8,6 +8,7 @@ export class SqliteStore implements Store {
     CREATE TABLE IF NOT EXISTS visits (guest_id TEXT NOT NULL, day TEXT NOT NULL, country TEXT, seconds INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(guest_id,day));
     CREATE TABLE IF NOT EXISTS blocks (guest_id TEXT NOT NULL, target_id TEXT NOT NULL, PRIMARY KEY(guest_id,target_id));
     CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, created INTEGER NOT NULL, body TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS visits_day_country ON visits(day,country);
     CREATE INDEX IF NOT EXISTS messages_created ON messages(created);
     CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, status TEXT NOT NULL, created INTEGER NOT NULL, body TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS notes_created ON notes(created);
