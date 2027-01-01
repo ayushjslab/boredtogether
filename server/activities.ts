@@ -2,6 +2,7 @@ import { randomUUID, randomInt } from "node:crypto";
 import type { Activity, ActivityType, Placement } from "../lib/protocol";
 import { threshold } from "../lib/protocol";
 import { crowdLevels, crowdMove, type CrowdState } from "../lib/crowd";
+import { createMiniGame, miniAction, miniTick, miniView, miniResult, miniLeave, type MiniGame } from "./mini-games";
 import { placementSchema } from "../lib/validation";
 
 type Definition = { title: string; description: string; duration: number; min: number; options: string[] };
@@ -10,7 +11,10 @@ export const definitions: Record<ActivityType, Definition> = {
   "crowd-control": { title: "Crowd Control", description: "Guide Pip over the crate, collect the key and open the gate. One room vote every five seconds.", duration: 75000, min: 2, options: ["Left", "Right", "Jump", "Interact"] },
   "collective-world": { title: "Collective World", description: "Build a miniature world together. Place three pieces each and save the finished artwork.", duration: 90000, min: 2, options: [] },
   "room-mystery": { title: "Room vs Mystery", description: "", duration: 120000, min: 2, options: [] },
-  "great-divide": { title: "The Great Divide", description: "", duration: 45000, min: 2, options: [] }
+  "great-divide": { title: "The Great Divide", description: "", duration: 45000, min: 2, options: [] },
+  "memory-garden": { title: "Memory Garden", description: "Turn over two cards at a time. Find all six matching pairs together.", duration: 75000, min: 2, options: [] },
+  "signal-hunt": { title: "Firefly Hunt", description: "Follow the warm and cold signals to rescue three hidden fireflies before the room runs out of searches.", duration: 90000, min: 2, options: [] },
+  "cafe-quiz": { title: "Café Brainbreak", description: "Five quick puzzles. Vote for an answer; the room earns a point for each correct majority.", duration: 75000, min: 2, options: [] }
 };
 const mysteries = [
   { description: "A ceramic moon vanished from the café shelf overnight. Who moved it?", options: ["The cleaner", "The baker", "The owner"], answer: 1, clues: ["There was flour on the empty shelf.", "The cleaner left before the last batch went in.", "The moon is now serving as a weight on a pastry press."] },
@@ -38,39 +42,55 @@ const divides = [
   ["Unlimited free books or unlimited free coffee?","Books","Coffee"]
 ];
 const surprises = ["A shower of tiny stars drifts across the lounge.", "A sleepy moon lights up the café window.", "A flock of imaginary paper birds visits the roof.", "The café turns mint green for a moment.", "A tiny creature leaves a trail of sparkles.", "Golden lanterns float through the café.", "A little rain shower visits the windows.", "A swarm of fireflies lights up the room."];
-type Run = { id: string; type: ActivityType; starts: number; ends: number; description: string; options: string[]; clues: string[]; answer: number; joined: Set<string>; votes: Map<string, number>; placements: Placement[]; placed: Map<string,number>; crowd: CrowdState; round: number; result?: string; lastRound: number; solo: boolean; effects: number[]; effect?: number };
+type Run = { id: string; type: ActivityType; starts: number; ends: number; description: string; options: string[]; clues: string[]; answer: number; joined: Set<string>; votes: Map<string, number>; placements: Placement[]; placed: Map<string,number>; crowd: CrowdState; round: number; result?: string; lastRound: number; solo: boolean; effects: number[]; effect?: number; mini?: MiniGame };
 export class ActivityEngine {
   current: Run | null = null;
   cooldownUntil = 0;
   private votes = new Map<string, number>();
   private index = 0;
+  private preferences = new Map<string,ActivityType>();
   private mysteryBag: number[] = [];
   private divideBag: number[] = [];
   private levelBag: number[] = [];
   private draw(bag:number[],length:number) { if(!bag.length) bag.push(...Array.from({length},(_,i)=>i)); return bag.splice(randomInt(bag.length),1)[0]; }
   constructor(private cooldownMs = 30000, private voteTtl = 60000) {}
   prune(active: Set<string>, now: number) {
-    for (const [id, t] of this.votes) if (!active.has(id) || now - t > this.voteTtl) this.votes.delete(id);
+    for (const [id, t] of this.votes) if (!active.has(id) || now - t > this.voteTtl) {this.votes.delete(id);this.preferences.delete(id);}
   }
   reconcile(active: Set<string>, now: number) {
     this.prune(active, now);
-    if (!this.current && active.size >= 2 && now >= this.cooldownUntil && this.votes.size >= threshold(active.size)) this.start(undefined, now);
+    if (!this.current && active.size >= 2 && now >= this.cooldownUntil && this.votes.size >= threshold(active.size)) this.start(this.preferredGame(), now);
   }
   voting(id: string) { return this.votes.has(id); }
   voteCount() { return this.votes.size; }
   toggle(id: string, active: Set<string>, required: number, now: number) {
     this.prune(active, now);
     if (!active.has(id) || this.current || now < this.cooldownUntil || active.size < 2) return false;
-    if (this.votes.has(id)) { this.votes.delete(id); return true; }
+    if (this.votes.has(id)) { this.votes.delete(id);this.preferences.delete(id); return true; }
     this.votes.set(id, now);
-    if (this.votes.size >= required) this.start(undefined, now);
+    if (this.votes.size >= required) this.start(this.preferredGame(), now);
+    return true;
+  }
+  preference(id:string){return this.preferences.get(id);}
+  preferenceCounts(){const counts:Partial<Record<ActivityType,number>>={};for(const t of this.preferences.values())counts[t]=(counts[t]??0)+1;return counts;}
+  private preferredGame():ActivityType|undefined {
+    const counts=this.preferenceCounts(),entries=Object.entries(counts) as [ActivityType,number][];
+    const max=Math.max(0,...entries.map(e=>e[1])),leaders=entries.filter(e=>e[1]===max);
+    return leaders.length?leaders[randomInt(leaders.length)][0]:undefined;
+  }
+  choose(id:string,type:ActivityType,active:Set<string>,required:number,now:number){
+    this.prune(active,now);
+    if(!Object.hasOwn(definitions,type)||!active.has(id)||this.current||now<this.cooldownUntil||active.size<2)return false;
+    if(this.preferences.get(id)===type){this.preferences.delete(id);this.votes.delete(id);return true;}
+    this.preferences.set(id,type);this.votes.set(id,now);
+    if(this.votes.size>=required)this.start(this.preferredGame(),now);
     return true;
   }
   start(type: ActivityType | undefined, now: number, solo = false) {
     if (this.current || now < this.cooldownUntil) return false;
     const types = Object.keys(definitions) as ActivityType[];
     const t = type ?? types[this.index++ % types.length];
-    const d = definitions[t]; let description = d.description, options = [...d.options], clues: string[] = [], answer = -1;
+    const d = definitions[t]; if(!d)return false; let description = d.description, options = [...d.options], clues: string[] = [], answer = -1;
     if (t === "room-mystery") {
       const m = mysteries[this.draw(this.mysteryBag,mysteries.length)]; description = m.description; options = m.options; clues = m.clues; answer = m.answer;
     }
@@ -80,15 +100,23 @@ export class ActivityEngine {
     const starts = now + 3000;
     const effectBag=surprises.map((_,i)=>i);
     this.current = { id: randomUUID(), type: t, starts, ends: starts + d.duration, description:solo&&t==="collective-world"?"Build your own miniature world with eight pieces.":description, options, clues, answer, joined: new Set(), votes: new Map(), placements: [], placed: new Map(), crowd: {level:t==="crowd-control"?this.draw(this.levelBag,crowdLevels.length):0,position:0,key:false,escaped:false,feedback:"Ready to explore."}, round: 0, lastRound: 0, solo, effects: Array.from({length:3},()=>effectBag.splice(randomInt(effectBag.length),1)[0]) };
-    this.votes.clear(); return true;
+    if(t==="memory-garden"||t==="signal-hunt"||t==="cafe-quiz")this.current.mini=createMiniGame(t,starts);
+    this.votes.clear();this.preferences.clear(); return true;
   }
   join(id: string) {
     if (!this.current || this.current.result) return false;
     this.current.joined.add(id); return true;
   }
-  action(id: string, data: { option?: number; x?: number; y?: number; type?: Placement["type"] }, now: number) {
+  action(id: string, data: { option?: number; activityId?: string; round?: number; x?: number; y?: number; type?: Placement["type"] }, now: number) {
     const r = this.current;
     if (!r || !r.joined.has(id) || now < r.starts || now >= r.ends || r.result) return false;
+    if(data.activityId&&data.activityId!==r.id)return false;
+    if(r.mini){
+      if(data.activityId!==r.id||!Number.isInteger(data.option))return false;
+      const ok=miniAction(r.mini,id,data.option!,data.round,now);
+      if(ok&&miniTick(r.mini,now))r.ends=now;
+      return ok;
+    }
     if (r.type === "collective-world") {
       const p = placementSchema.safeParse(data);
       if (!p.success || (r.placed.get(id)??0) >= (r.solo?8:3) || r.placements.some(v => v.x === p.data.x && v.y === p.data.y)) return false;
@@ -102,7 +130,7 @@ export class ActivityEngine {
     }
     r.votes.set(id, data.option!); return true;
   }
-  leave(id: string) { this.votes.delete(id); this.current?.joined.delete(id); this.current?.votes.delete(id); }
+  leave(id: string) { this.votes.delete(id);this.preferences.delete(id); this.current?.joined.delete(id); this.current?.votes.delete(id);if(this.current?.mini)miniLeave(this.current.mini,id); }
   private advanceCrowd(r:Run,now:number) {
     const round=Math.min(15,Math.floor((now-r.starts)/5000));
     if(round<=r.lastRound||r.crowd.escaped)return;
@@ -116,10 +144,12 @@ export class ActivityEngine {
   tick(now: number): { id: string; type: ActivityType; start: number; end: number; result: string } | null {
     const r = this.current; if (!r) return null;
     if (!r.result && r.type === "crowd-control") this.advanceCrowd(r,now);
+    if(!r.result&&r.mini&&now>=r.starts&&miniTick(r.mini,now))r.ends=Math.min(r.ends,now);
     if (!r.result && now >= r.ends) {
       const counts = r.options.map((_, i) => [...r.votes.values()].filter(v => v === i).length);
       const max = Math.max(0,...counts), leaders = counts.flatMap((n,i)=>n===max&&n>0?[i]:[]), winner = leaders.length?leaders[randomInt(leaders.length)]:-1;
-      if (r.type === "mystery-button") { if(winner<0)r.result="Nobody pressed a button. The room stays a mystery."; else {r.effect = r.effects[winner]; r.result = r.options[winner]+" won! "+surprises[r.effect];} }
+      if(r.mini)r.result=miniResult(r.mini);
+      else if (r.type === "mystery-button") { if(winner<0)r.result="Nobody pressed a button. The room stays a mystery."; else {r.effect = r.effects[winner]; r.result = r.options[winner]+" won! "+surprises[r.effect];} }
       else if (r.type === "room-mystery") r.result = "The answer was " + r.options[r.answer] + ". " + r.clues[2]+" "+(r.votes.size?counts[r.answer]+" of "+r.votes.size+" detectives guessed correctly.":"No guesses were submitted.");
       else if (r.type === "crowd-control") r.result = r.crowd.escaped ? "Pip escaped! The room unlocked the gate together." : r.crowd.key ? "The key was found, but Pip didn’t reach the gate in time." : "Pip is still inside. Try finding the key next time.";
       else if (r.type === "collective-world") r.result = "The room placed " + r.placements.length + " objects.";
@@ -138,6 +168,6 @@ export class ActivityEngine {
       counts: r.type === "great-divide" && !r.votes.has(id) && !r.result ? counts.map(()=>0) : counts,
       selected:r.votes.get(id), joined:r.joined.has(id), result:r.result, step:r.round, position:r.crowd.position, crowd:{level:r.crowd.level,key:r.crowd.key,escaped:r.crowd.escaped,feedback:r.crowd.feedback,roundEnds:r.starts+(r.lastRound+1)*5000}, placementsRemaining:Math.max(0,(r.solo?8:3)-(r.placed.get(id)??0)),
       placements:r.placements, effect:r.effect, clues:r.clues.slice(0, Math.max(0, Math.min(3, 1 + Math.floor((now-r.starts)/40000)))),
-      revealed, votesVisible:r.type !== "great-divide" || r.votes.has(id) || !!r.result };
+      revealed, participants:r.joined.size, mini:r.mini?miniView(r.mini,id):undefined, votesVisible:r.type !== "great-divide" || r.votes.has(id) || !!r.result };
   }
 }

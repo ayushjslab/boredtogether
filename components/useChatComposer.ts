@@ -10,6 +10,7 @@ export function useChatComposer(
   const [sending, setSending] = useState(false);
   const pending = useRef(false);
   const revision = useRef(0);
+  const lastTyping = useRef(0);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => () => clearTimeout(typingTimer.current), []);
@@ -20,10 +21,19 @@ export function useChatComposer(
     clearTimeout(typingTimer.current);
     const connection = socket.current;
     if (!connection?.connected) return;
-    connection.volatile.emit("chat:typing", !!value);
-    if (value) {
-      typingTimer.current = setTimeout(() => connection.volatile.emit("chat:typing", false), 2500);
+    if (!value) {
+      lastTyping.current = 0;
+      connection.volatile.emit("chat:typing", false);
+      return;
     }
+    if (Date.now() - lastTyping.current >= 2000) {
+      lastTyping.current = Date.now();
+      connection.volatile.emit("chat:typing", true);
+    }
+    typingTimer.current = setTimeout(() => {
+      lastTyping.current = 0;
+      connection.volatile.emit("chat:typing", false);
+    }, 2500);
   }
 
   function send() {
@@ -44,6 +54,7 @@ export function useChatComposer(
       // The guest may already be writing the next message when this reply arrives.
       if (revision.current === sentRevision) {
         clearTimeout(typingTimer.current);
+        lastTyping.current = 0;
         setDraft("");
         connection.volatile.emit("chat:typing", false);
       }

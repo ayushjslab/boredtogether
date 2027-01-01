@@ -16,10 +16,15 @@ export type Person = Guest & { x: number; y: number; seat: number | null; typing
 export type Message = { id: string; author: Guest; text: string; created: number; replyTo: string | null; reactions: Record<string, string[]> };
 export type Placement = { x: number; y: number; type: WorldObject };
 export type World = { date: string; placements: Placement[]; contributed?: boolean };
-export type ActivityType = "mystery-button" | "crowd-control" | "collective-world" | "room-mystery" | "great-divide";
-export type Activity = { id: string; type: ActivityType; starts: number; ends: number; title: string; description: string; options: string[]; counts: number[]; selected?: number; joined: boolean; result?: string; step?: number; position?: number; crowd?: { level: number; key: boolean; escaped: boolean; feedback: string; roundEnds: number }; placementsRemaining?: number; placements?: Placement[]; clues?: string[]; revealed?: boolean; votesVisible: boolean; effect?: number };
+export type MiniGameType = "memory-garden" | "signal-hunt" | "cafe-quiz";
+export type MiniGameView =
+ | {type:"memory-garden"; cards:(WorldObject|null)[]; matched:number[]; open:number[]; attempts:number; locked:boolean}
+ | {type:"signal-hunt"; round:number; found:number; tries:number; guesses:{index:number;distance:number}[]; feedback:string; nextAt:number}
+ | {type:"cafe-quiz"; round:number; roundEnds:number; question:string; choices:string[]; score:number; selected?:number; voteCount:number; revealed:boolean; correct?:number; winning?:number; explanation?:string};
+export type ActivityType = "mystery-button" | "crowd-control" | "collective-world" | "room-mystery" | "great-divide" | MiniGameType;
+export type Activity = { id: string; type: ActivityType; starts: number; ends: number; title: string; description: string; options: string[]; counts: number[]; selected?: number; joined: boolean; result?: string; step?: number; position?: number; crowd?: { level: number; key: boolean; escaped: boolean; feedback: string; roundEnds: number }; placementsRemaining?: number; placements?: Placement[]; clues?: string[]; revealed?: boolean; votesVisible: boolean; effect?: number; mini?: MiniGameView; participants?: number };
 export type Topic = { id: string; text: string; votes: number; voted: boolean };
-export type RoomState = { capacity: number; environment: "day" | "night"; notes: {id:string;text:string}[]; topics: Topic[]; blocked: string[]; people: Person[]; messages: Message[]; bored: { votes: number; required: number; voted: boolean; cooldownUntil: number }; activity: Activity | null; world: World; nextEvent: number | null };
+export type RoomState = { capacity: number; environment: "day" | "night"; notes: {id:string;text:string}[]; topics: Topic[]; blocked: string[]; people: Person[]; messages: Message[]; bored: { votes: number; required: number; voted: boolean; cooldownUntil: number; preferred?: ActivityType; preferences?: Partial<Record<ActivityType,number>> }; activity: Activity | null; world: World; nextEvent: number | null };
 export type Ack = (result: { ok: boolean; error?: string }) => void;
 export interface ClientEvents {
   "note:submit": (text: string, ack: Ack) => void;
@@ -37,8 +42,9 @@ export interface ClientEvents {
   "activity:solo": (type: ActivityType, ack: Ack) => void;
   "presence:heartbeat": () => void;
   "bored:toggle": (ack: Ack) => void;
+  "bored:choose": (type: ActivityType, ack: Ack) => void;
   "activity:join": (ack: Ack) => void;
-  "activity:action": (data: { option?: number; x?: number; y?: number; type?: WorldObject }, ack: Ack) => void;
+  "activity:action": (data: { option?: number; activityId?: string; round?: number; x?: number; y?: number; type?: WorldObject }, ack: Ack) => void;
   "world:contribute": (data: Placement, ack: Ack) => void;
 }
 export interface ServerEvents {

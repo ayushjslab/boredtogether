@@ -74,7 +74,7 @@ function publishState() {
       blocked: [...member.blocks],
       people,
       messages: member.blocks.size ? recent.filter(m => !member.blocks.has(m.author.id)) : recent,
-      bored: { votes: engine.voteCount(), required, voted: engine.voting(id), cooldownUntil: engine.cooldownUntil },
+      bored: { votes: engine.voteCount(), required, voted: engine.voting(id), cooldownUntil: engine.cooldownUntil, preferred:engine.preference(id), preferences:engine.preferenceCounts() },
       activity: engine.view(id, now),
       world: {...currentWorld,contributed:worldContributors.has(id)},
       nextEvent
@@ -200,10 +200,14 @@ function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
     const ids = active();
     if (!engine.toggle(id,ids,threshold(ids.size),Date.now())) throw new Error("Voting is unavailable right now");
   }));
+  socket.on("bored:choose",(type,ack)=>guarded("bored",6,10000,z.enum(Object.keys(definitions) as [ActivityType,...ActivityType[]]),type,ack,t=>{
+    const ids=active();
+    if(!engine.choose(id,t,ids,threshold(ids.size),Date.now()))throw new Error("Game voting is unavailable right now");
+  }));
   socket.on("activity:join",ack=>guarded("join-activity",5,10000,z.undefined(),undefined,ack,()=>{
     if (!engine.join(id)) throw new Error("No activity to join");
   }));
-  socket.on("activity:action",(data,ack)=>guarded("activity",12,10000,z.object({option:z.number().int().optional(),x:z.number().int().optional(),y:z.number().int().optional(),type:z.enum(objects).optional()}),data,ack,d=>{
+  socket.on("activity:action",(data,ack)=>guarded("activity",12,10000,z.object({option:z.number().int().optional(),activityId:idSchema.optional(),round:z.number().int().min(0).optional(),x:z.number().int().optional(),y:z.number().int().optional(),type:z.enum(objects).optional()}),data,ack,d=>{
     if (!engine.action(id,d,Date.now())) throw new Error("Action unavailable");
   }));
   socket.on("activity:solo", (type: ActivityType, ack: Ack)=>{
