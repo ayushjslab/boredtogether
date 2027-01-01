@@ -80,3 +80,7 @@ The app uses a custom Node HTTP server. Do not deploy this unchanged as a standa
 ## Repository layout
 
 `app/` contains Next.js pages and styles. `components/` contains the interface and original SVG art. `lib/` holds shared types and validation. `server/` contains the HTTP/Socket.IO runtime, activity engine, storage and migrations runner. SQL migrations live in `migrations/`.
+
+### Friends and private chat
+
+Guests keep their chosen name and a unique friend code after joining. Add friends via the chat menu, lounge roster, or code; the other guest must accept. Open Friends on each device to initialize encryption. Private conversations are encrypted client-side and require no external service. Browser-native translations target each visitor's device language when available; users can view originals or turn translation off. Guest identity and private keys live in the original browser, and recovery after clearing browser data or on another device is not yet supported. Cloudflare SQLite creates the new tables automatically; PostgreSQL deployments must run `npm run migrate` to apply `003_social.sql`. See [security and moderation](docs/security.md) for threat-model and retention details.

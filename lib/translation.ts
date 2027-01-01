@@ -1,0 +1,33 @@
+// The browser's language models run locally; this module never sends text to a network API.
+type Availability="available"|"downloadable"|"downloading"|"unavailable";
+type Detector={detect(text:string):Promise<{detectedLanguage:string;confidence:number}[]>};
+type TranslatorInstance={translate(text:string):Promise<string>;destroy?:()=>void};
+type NativeAPI={LanguageDetector?:{availability():Promise<Availability>;create():Promise<Detector>};Translator?:{availability(options:{sourceLanguage:string;targetLanguage:string}):Promise<Availability>;create(options:{sourceLanguage:string;targetLanguage:string}):Promise<TranslatorInstance>}};
+function api(){return globalThis as unknown as NativeAPI;}
+export function translationSupported(){return !!api().LanguageDetector&&!!api().Translator;}
+export function deviceLanguage(){return (typeof navigator!=="undefined"?(navigator.languages?.[0]||navigator.language):"en")||"en";}
+export function languageName(language:string){try{return new Intl.DisplayNames([language],{type:"language"}).of(language)||language;}catch{return language;}}
+function base(language:string){try{return new Intl.Locale(language).language;}catch{return language.split("-")[0];}}
+let detector:Promise<Detector>|undefined;
+const translators=new Map<string,Promise<TranslatorInstance>>();
+export type TranslationResult={status:"translated"|"same"|"download"|"unavailable";text?:string};
+const cache=new Map<string,TranslationResult>();
+let queue=Promise.resolve();
+export async function translateLocal(text:string,target:string,allowDownload=false,privateText=false):Promise<TranslationResult>{
+ if(!translationSupported()||text.trim().length<2)return {status:"unavailable"};
+ const t=base(target), cacheId=t+"\0"+text;
+ if(!privateText&&cache.has(cacheId))return cache.get(cacheId)!;
+ const run=async():Promise<TranslationResult>=>{
+  const remember=(value:TranslationResult)=>{if(!privateText){if(cache.size>=300)cache.delete(cache.keys().next().value!);cache.set(cacheId,value);}return value;};
+  const {LanguageDetector,Translator}=api();if(!LanguageDetector||!Translator)return {status:"unavailable"};
+  if(!detector){const a=await LanguageDetector.availability();if(a==="unavailable")return {status:"unavailable"};if(a!=="available"&&!allowDownload)return {status:"download"};detector=LanguageDetector.create().catch(error=>{detector=undefined;throw error;});}
+  const detected=(await (await detector).detect(text))[0];
+  if(!detected||detected.confidence<.45||detected.detectedLanguage==="und")return remember({status:"unavailable"});
+  const source=base(detected.detectedLanguage);if(source===t)return remember({status:"same"});
+  const pairKey=source+":"+t;let instance=translators.get(pairKey);
+  if(!instance){const options={sourceLanguage:source,targetLanguage:t};const a=await Translator.availability(options);if(a==="unavailable")return {status:"unavailable"};if(a!=="available"&&!allowDownload)return {status:"download"};if(translators.size>=4){const first=translators.keys().next().value!;void translators.get(first)?.then(v=>v.destroy?.()).catch(()=>{});translators.delete(first);}instance=Translator.create(options).catch(error=>{translators.delete(pairKey);throw error;});translators.set(pairKey,instance);}
+  const translated=await (await instance).translate(text);return remember(translated&&translated!==text?{status:"translated",text:translated}:{status:"same"});
+ };
+ // A gesture can authorize required downloads; automatic requests are serialized.
+ if(allowDownload)return run();const result=queue.then(run);queue=result.then(()=>{},()=>{});return result;
+}

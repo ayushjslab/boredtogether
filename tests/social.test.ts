@@ -1,0 +1,27 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
+import {MemoryStore} from "../server/store";
+import {SocialService} from "../server/social";
+import {generateIdentity,sharedKey,encryptMessage,decryptMessage} from "../lib/private-crypto";
+import {pair} from "../lib/social";
+test("mutual friends, immutable encryption keys, ciphertext-only private delivery, access control, reports, blocking",async()=>{
+ const store=new MemoryStore(),social=new SocialService(store);
+ const a=randomUUID(),b=randomUUID(),c=randomUUID();for(const id of [a,b,c])await store.saveGuest({id,name:"Guest",avatar:"mint",mood:""});
+ const [one,two,other]=await Promise.all([generateIdentity(),generateIdentity(),generateIdentity()]);
+ await social.change(a,{action:"key",key:one.publicKey});await social.change(b,{action:"key",key:two.publicKey});
+ await assert.rejects(social.change(a,{action:"key",key:other.publicKey}),/already exists/);
+ await assert.rejects(social.history(a,b),/friend request/);
+ await social.change(a,{action:"request",target:b});await social.change(a,{action:"request",target:b});
+ assert.equal((await social.list(a)).friends.length,1);assert.equal((await social.list(b)).friends[0].status,"incoming");assert.equal((await social.list(a)).friends[0].publicKey,null);
+ await assert.rejects(social.change(a,{action:"accept",target:b}),/incoming/);await social.change(b,{action:"accept",target:a});
+ const k1=await sharedKey(a,one,b,two.publicKey),k2=await sharedKey(b,two,a,one.publicKey),k3=await sharedKey(c,other,b,two.publicKey);
+ assert.equal(one.privateKey.extractable,false);
+ const encrypted=await encryptMessage(k1,a,b,"hello नमस्ते 🌻");await social.change(a,encrypted);await social.change(a,encrypted);
+ const {messages}=await social.history(b,a);assert.equal(messages.length,1);assert.equal(await decryptMessage(k2,messages[0]),"hello नमस्ते 🌻");
+ assert.ok(!JSON.stringify(messages).includes("hello"));await assert.rejects(decryptMessage(k3,messages[0]));await assert.rejects(decryptMessage(k2,{...messages[0],recipient:c}));
+ await assert.rejects(social.history(c,a),/friend request/);await assert.rejects(social.change(c,encrypted),/friend request/);
+ await assert.rejects(social.change(c,{action:"report",target:a,id:encrypted.id,reason:"spam",text:"fake"}),/unavailable/);
+ await social.change(b,{action:"report",target:a,id:encrypted.id,reason:"report",text:"hello नमस्ते 🌻"});assert.equal((await store.reports()).length,1);
+ await social.change(b,{action:"block",target:a});assert.equal(await store.edge(...pair(a,b)),null);await assert.rejects(social.change(a,{action:"request",target:b}),/unavailable/);await assert.rejects(social.history(a,b),/unavailable/);
+});

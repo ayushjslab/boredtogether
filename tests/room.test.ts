@@ -27,9 +27,9 @@ test("live room synchronizes independent guests and enforces actions",{timeout:1
   await wait(()=>a.state.people.length===2);
   assert.equal(a.state.people.find((p:any)=>p.id===a.guest.id).name,"Alex");
   assert.equal(a.state.people.find((p:any)=>p.id===b.guest.id).name,"alex 2");
-  assert.equal((await emit(b.s,"avatar:update",{name:"ALEX",avatar:"peach",mood:""})).error,"That nickname is already in use. Try another.");
-  assert.equal((await emit(b.s,"avatar:update",{name:"Sam",avatar:"peach",mood:""})).ok,true);
-  await wait(()=>a.state.people.some((p:any)=>p.id===b.guest.id&&p.name==="Sam"));
+  assert.equal((await emit(b.s,"avatar:update",{name:"ALEX",avatar:"peach",mood:""})).error,"Your username is permanent.");
+  assert.equal((await emit(b.s,"avatar:update",{name:"alex 2",avatar:"peach",mood:""})).ok,true);
+  await wait(()=>a.state.people.some((p:any)=>p.id===b.guest.id&&p.name==="alex 2"));
   assert.equal((await emit(a.s,"chat:send",{text:"Hello from the café"})).ok,true);
   await wait(()=>b.state.messages.some((m:any)=>m.text==="Hello from the café"));
   const msg=b.state.messages.at(-1);

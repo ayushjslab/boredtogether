@@ -7,6 +7,7 @@ import { newGuest } from "../server/guest";
 import { worldSvg } from "../lib/world-art";
 import { readSession, signSession, sessionCookie } from "../server/session";
 import { createRoom, type RoomPeer } from "../server/room";
+import { SocialService, SocialError } from "../server/social";
 import { RateLimiter } from "../server/rate";
 import { SqliteStore } from "./store";
 
@@ -84,6 +85,7 @@ class WorkerPeer implements RoomPeer {
 }
 export class LoungeRoom {
   private store:SqliteStore;
+  private social:SocialService;
   private ready:Promise<Awaited<ReturnType<typeof createRoom>>>;
   private rate=new RateLimiter();
   private timer:ReturnType<typeof setInterval>|undefined;
@@ -91,6 +93,7 @@ export class LoungeRoom {
   private capacity:number;
   constructor(private ctx:DurableObjectState,private env:Env) {
     this.store=new SqliteStore(ctx.storage.sql);
+    this.social=new SocialService(this.store);
     this.capacity=roomCapacity(env.MAX_PARTICIPANTS);
     this.ready=ctx.blockConcurrencyWhile(async()=>{
       const room=await createRoom(this.store,{capacity:this.capacity,cooldown:Math.max(0,Number(env.ACTIVITY_COOLDOWN_MS)||30000),eventHour:env.EVENT_UTC_HOUR,eventActivity:env.EVENT_ACTIVITY},this.rate);
@@ -140,10 +143,27 @@ export class LoungeRoom {
         }
         return json({error:"Not found"},404);
       }
+      if(path==="/api/social"||path==="/api/social/messages"){
+        if(!secret||secret.length<32)return json({error:"Session configuration missing"},503);
+        const id=readSession(cookie(req),secret);
+        if(!id||!await this.store.guest(id)||await this.store.banned(id))return json({error:"Session required"},401);
+        if(!this.rate.allow("social:"+id,90,60000))return json({error:"Slow down a little"},429);
+        try{
+          if(method==="GET")return json(await room.enqueue<unknown>(()=>path.endsWith("/messages")?this.social.history(id,url.searchParams.get("contact")):this.social.list(id)));
+          if(method!=="POST"||path!=="/api/social")return json({error:"Method not allowed"},405);
+          if(!originOK(req))return json({error:"Invalid origin"},403);
+          const data=await body(req);
+        const action=data&&typeof data==="object"&&"action" in data?data.action:null;
+        if(action==="request"&&!this.rate.allow("friend-request:"+id,6,60000))return json({error:"Slow down a little"},429);
+        if(action==="report"&&!this.rate.allow("private-report:"+id,5,60000))return json({error:"Slow down a little"},429);
+          if(!this.rate.allow("social-write:"+id,25,60000))return json({error:"Slow down a little"},429);
+          return json(await room.enqueue(async()=>{if(await this.store.banned(id))throw new SocialError("Session required",401);const r=await this.social.change(id,data);await room.refreshBlocks(id);room.notifySocial(r.notify);return {ok:true};}));
+        }catch(e){if(e instanceof SocialError)return json({error:e.message},e.status);throw e;}
+      }
       if(path==="/ws"||path==="/api/session") {
         if(!secret||secret.length<32)return json({error:"The site owner must configure SESSION_SECRET"},503);
         const id=readSession(cookie(req),secret);
-        if(path==="/api/session"&&method==="GET")return json({guest:id&&!await this.store.banned(id)?await this.store.guest(id):null});
+        if(path==="/api/session"&&method==="GET"){const guest=id&&!await this.store.banned(id)?await this.store.guest(id):null;return json({guest},200,guest?{"Set-Cookie":sessionCookie(signSession(guest.id,secret),url.protocol==="https:")}:{});}
         if(path==="/api/session"&&method==="POST"){
           if(!originOK(req))return json({error:"Invalid origin"},403);
           if(!this.rate.allow("session:"+clientIP(req),20,60000))return json({error:"Try again later"},429);

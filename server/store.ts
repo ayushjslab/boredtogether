@@ -1,9 +1,11 @@
 import { Pool } from "pg";
 import type { Guest, Message, Placement, World } from "../lib/protocol";
+import type { SocialStore, SocialEdge, PrivateMessage } from "../lib/social";
+import { PRIVATE_RETENTION } from "../lib/social";
 import { utcDay } from "../lib/protocol";
 export type Note = { id: string; guest: string; text: string; status: string; created: number };
 export type Report = { id: string; reporter: string; target: string; messageId: string; reason: string; evidence: Message; created: number; status: string };
-export interface Store {
+export interface Store extends SocialStore {
   guest(id: string): Promise<Guest | null>;
   saveGuest(g: Guest): Promise<void>;
   banned(id: string): Promise<boolean>;
@@ -33,6 +35,17 @@ export interface Store {
   close(): Promise<void>;
 }
 export class MemoryStore implements Store {
+  private keys = new Map<string,string>(); private friendships = new Map<string,SocialEdge>(); private dms = new Map<string,PrivateMessage>();
+  async publicKey(id:string){return this.keys.get(id)??null;}
+  async registerKey(id:string,key:string){if(!this.keys.has(id))this.keys.set(id,key);}
+  async edges(id:string){return [...this.friendships.values()].filter(e=>e.a===id||e.b===id);}
+  async edge(a:string,b:string){return this.friendships.get(a+":"+b)??null;}
+  async addEdge(a:string,b:string,requester:string){if(!this.friendships.has(a+":"+b))this.friendships.set(a+":"+b,{a,b,requester,accepted:false});}
+  async acceptEdge(a:string,b:string,recipient:string){const e=this.friendships.get(a+":"+b);if(!e||e.requester===recipient)return false;e.accepted=true;return true;}
+  async deleteEdge(a:string,b:string){this.friendships.delete(a+":"+b);}
+  async privateMessages(a:string,b:string){return [...this.dms.values()].filter(m=>m.created>Date.now()-PRIVATE_RETENTION&&((m.sender===a&&m.recipient===b)||(m.sender===b&&m.recipient===a))).sort((a,b)=>a.created-b.created).slice(-100);}
+  async privateMessage(id:string){const m=this.dms.get(id);return m&&m.created>Date.now()-PRIVATE_RETENTION?m:null;}
+  async savePrivateMessage(m:PrivateMessage){if(this.dms.has(m.id))return false;this.dms.set(m.id,m);return true;}
   private guests = new Map<string, Guest>(); private bans = new Map<string, number>();
   private visits = new Set<string>(); private visitCountries = new Map<string,string>(); private msgs: Message[] = []; private rs: Report[] = [];
   private worlds = new Map<string, Array<Placement & { guest: string }>>(); private archives = new Set<string>();
@@ -70,11 +83,22 @@ export class MemoryStore implements Store {
     for(const [k,c] of this.visitCountries) if(k.startsWith(day)) counts.set(c,(counts.get(c)||0)+1);
     const countries=[...counts].filter(([,n])=>n>=5).map(([code,visitors])=>({code,visitors}));
     return { countries, visitors: [...this.visits].filter(v => v.startsWith(day)).length, contributions: (this.worlds.get(day) ?? []).length, activities: this.results.filter(t => utcDay(t) === day).length, seconds:this.seconds.get(day) || 0 }; }
-  async prune() { this.msgs = this.msgs.filter(m => m.created > Date.now() - 86400000); this.rs = this.rs.filter(r => r.created > Date.now() - 30 * 86400000); }
+  async prune() { for(const [id,m] of this.dms)if(m.created<Date.now()-PRIVATE_RETENTION)this.dms.delete(id); this.msgs = this.msgs.filter(m => m.created > Date.now() - 86400000); this.rs = this.rs.filter(r => r.created > Date.now() - 30 * 86400000); }
   async close() {}
 }
 export class PgStore implements Store {
   private pool: Pool;
+  async publicKey(id:string){const r=await this.pool.query("SELECT public_key FROM social_keys WHERE guest_id=$1",[id]);return r.rows[0]?.public_key??null;}
+  async registerKey(id:string,key:string){await this.pool.query("INSERT INTO social_keys VALUES($1,$2) ON CONFLICT DO NOTHING",[id,key]);}
+  async edges(id:string):Promise<SocialEdge[]>{return (await this.pool.query("SELECT a,b,requester,accepted FROM friendships WHERE a=$1 OR b=$1",[id])).rows;}
+  async edge(a:string,b:string):Promise<SocialEdge|null>{return (await this.pool.query("SELECT a,b,requester,accepted FROM friendships WHERE a=$1 AND b=$2",[a,b])).rows[0]??null;}
+  async addEdge(a:string,b:string,requester:string){await this.pool.query("INSERT INTO friendships(a,b,requester) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",[a,b,requester]);}
+  async acceptEdge(a:string,b:string,recipient:string){return !!(await this.pool.query("UPDATE friendships SET accepted=true WHERE a=$1 AND b=$2 AND requester<>$3",[a,b,recipient])).rowCount;}
+  async deleteEdge(a:string,b:string){await this.pool.query("DELETE FROM friendships WHERE a=$1 AND b=$2",[a,b]);}
+  async privateMessages(a:string,b:string):Promise<PrivateMessage[]>{return (await this.pool.query("SELECT body FROM private_messages WHERE ((sender=$1 AND recipient=$2) OR (sender=$2 AND recipient=$1)) AND created>$3 ORDER BY created DESC LIMIT 100",[a,b,Date.now()-PRIVATE_RETENTION])).rows.reverse().map(r=>r.body);}
+  async privateMessage(id:string):Promise<PrivateMessage|null>{return (await this.pool.query("SELECT body FROM private_messages WHERE id=$1 AND created>$2",[id,Date.now()-PRIVATE_RETENTION])).rows[0]?.body??null;}
+  async savePrivateMessage(m:PrivateMessage){return !!(await this.pool.query("INSERT INTO private_messages VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING",[m.id,m.sender,m.recipient,m.created,JSON.stringify(m)])).rowCount;}
+
   constructor(url: string) { this.pool = new Pool({ connectionString: url, max: 10 }); }
   async addTime(id: string, day: string, seconds: number) { await this.pool.query("UPDATE visits SET seconds=seconds+$3 WHERE guest_id=$1 AND day=$2",[id,day,seconds]); }
   async addNote(n: Note) { await this.pool.query("INSERT INTO guest_notes(id,guest_id,body,status,created_at) VALUES($1,$2,$3,$4,$5)",[n.id,n.guest,n.text,n.status,new Date(n.created)]); }
@@ -144,6 +168,7 @@ export class PgStore implements Store {
     };
   }
   async prune() {
+    await this.pool.query("DELETE FROM private_messages WHERE created<$1",[Date.now()-PRIVATE_RETENTION]);
     await this.pool.query("DELETE FROM messages WHERE created_at < now()-interval '24 hours'");
     await this.pool.query("DELETE FROM reports WHERE created_at < now()-interval '30 days'");
     await this.pool.query("DELETE FROM guest_notes WHERE created_at < now()-interval '7 days'");

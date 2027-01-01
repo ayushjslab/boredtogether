@@ -197,7 +197,7 @@ test("quiet rooms contain only real public chat and preserve the guest draft",as
 });
 
 
-test("guests can pick a nickname at entry and duplicate active names are distinguished",async({browser})=>{
+test("guests pick permanent nicknames and receive distinct friend codes",async({browser})=>{
  const aContext=await browser.newContext({viewport:{width:1440,height:900}});
  const bContext=await browser.newContext({viewport:{width:320,height:640},hasTouch:true,isMobile:true});
  const a=await aContext.newPage(),b=await bContext.newPage();
@@ -213,12 +213,51 @@ test("guests can pick a nickname at entry and duplicate active names are disting
   await expect(a.getByText("2 / 40 here")).toBeVisible();
   await b.getByRole("button",{name:"Your guest"}).click();
   await expect(b.getByRole("textbox",{name:"Nickname"})).toHaveValue("Alex 2");
-  await b.getByRole("textbox",{name:"Nickname"}).fill("Taylor");
+  await expect(b.getByRole("textbox",{name:"Nickname"})).toHaveAttribute("readonly", "");
+  const code=await b.getByRole("textbox",{name:"Permanent friend code"}).inputValue();
   await b.getByRole("button",{name:"Save guest"}).click();
   await expect(b.getByRole("dialog")).toHaveCount(0);
   await b.reload();await expect(b.getByText("Live",{exact:true})).toBeVisible();
   await b.getByRole("button",{name:"Your guest"}).click();
-  await expect(b.getByRole("textbox",{name:"Nickname"})).toHaveValue("Taylor");
+  await expect(b.getByRole("textbox",{name:"Nickname"})).toHaveValue("Alex 2");
+  await expect(b.getByRole("textbox",{name:"Permanent friend code"})).toHaveValue(code);
   expect(await b.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
  }finally{await aContext.close();await bContext.close();}
+});
+
+test("two browsers accept friendship and exchange encrypted Unicode DMs on desktop and phone",async({browser})=>{
+ const desktop=await browser.newContext({viewport:{width:1440,height:900}}),mobile=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+ const a=await desktop.newPage(),b=await mobile.newPage();
+ try {
+  for(const p of [a,b]){await p.goto("/lounge");await p.getByLabel("I am 18 or older.").check();await p.getByLabel(/I accept the/).check();await p.getByRole("dialog").getByRole("button",{name:"Enter the lounge"}).click();await expect(p.getByText("Live",{exact:true})).toBeVisible();await p.getByRole("tab",{name:"Friends"}).click();await expect(p.getByText(/Private encryption ready/)).toBeVisible();}
+  const code=await b.getByRole("textbox",{name:"Your friend code"}).inputValue();
+  await a.getByRole("textbox",{name:"Friend code",exact:true}).fill(code);await a.getByRole("button",{name:"Add",exact:true}).click();await expect(b.getByRole("button",{name:"Accept",exact:true})).toBeVisible();await b.getByRole("button",{name:"Accept",exact:true}).click();
+  await expect(a.getByRole("button",{name:"Chat",exact:true})).toBeVisible();await a.getByRole("button",{name:"Chat",exact:true}).click();await b.locator(".friends-panel").getByRole("button",{name:"Chat",exact:true}).click();
+  await expect(a.getByText(/End-to-end encrypted/)).toBeVisible();await expect(b.getByText(/End-to-end encrypted/)).toBeVisible();
+  await a.getByRole("textbox",{name:"Private message"}).fill("hello from a friend नमस्ते");await a.getByRole("button",{name:"Send",exact:true}).click();await expect(b.getByText("hello from a friend नमस्ते")).toBeVisible();
+  await b.reload();await expect(b.getByText("Live",{exact:true})).toBeVisible();await b.getByRole("tab",{name:"Friends"}).click();await b.locator(".friends-panel").getByRole("button",{name:"Chat",exact:true}).click();await expect(b.getByText("hello from a friend नमस्ते")).toBeVisible();
+  const privateInput=b.getByRole("textbox",{name:"Private message"});await privateInput.focus();await privateInput.fill("mobile reply");await b.setViewportSize({width:390,height:385});await expect(b.locator(".lounge-shell")).toHaveAttribute("data-keyboard","open");
+  await expect.poll(async()=>b.evaluate(()=>Math.abs(window.visualViewport!.offsetTop+window.visualViewport!.height-document.querySelector(".friends-panel .compose")!.getBoundingClientRect().bottom))).toBeLessThan(24);
+  await privateInput.press("Enter");await expect(a.getByText("mobile reply",{exact:true})).toBeVisible();await privateInput.blur();await b.setViewportSize({width:390,height:844});
+  expect(await b.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  b.once("dialog",d=>d.accept());await b.getByRole("button",{name:"Block",exact:true}).click();await expect(a.getByText("No friends yet.")).toBeVisible();
+ }finally{await desktop.close();await mobile.close();}
+});
+
+test("Android keyboard viewport keeps chat composer at visible bottom",async({browser})=>{
+ const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true});const page=await context.newPage();
+ try{
+  await page.goto("/lounge");await page.getByLabel("I am 18 or older.").check();await page.getByLabel(/I accept the/).check();await page.getByRole("dialog").getByRole("button",{name:"Enter the lounge"}).click();await expect(page.getByText("Live",{exact:true})).toBeVisible();
+  const input=page.getByRole("textbox",{name:"Chat message"});await input.focus();await input.fill("typing on Android");
+  // Mimic a keyboard that reduces the layout viewport.
+  await page.setViewportSize({width:390,height:385});await expect(page.locator(".lounge-shell")).toHaveAttribute("data-keyboard","open");
+  const check=async()=>page.evaluate(()=>{const composer=document.querySelector(".chat-form .compose")!.getBoundingClientRect();const history=document.querySelector(".message-scroll")!.getBoundingClientRect();const vv=window.visualViewport!;const bottom=vv.offsetTop+vv.height;return {bottomGap:bottom-composer.bottom,top:composer.top-vv.offsetTop,history:history.height,overflow:document.documentElement.scrollWidth>window.innerWidth};});
+  let rect=await check();expect(rect.bottomGap).toBeGreaterThanOrEqual(0);expect(rect.bottomGap).toBeLessThan(24);expect(rect.top).toBeGreaterThan(0);expect(rect.history).toBeGreaterThan(60);expect(rect.overflow).toBe(false);
+  // Mimic Android overlay/pan keyboards which expose a nonzero visual viewport offset.
+  await page.setViewportSize({width:390,height:844});await page.evaluate(()=>{const vv=window.visualViewport!;Object.defineProperty(vv,"height",{configurable:true,get:()=>385});Object.defineProperty(vv,"offsetTop",{configurable:true,get:()=>150});vv.dispatchEvent(new Event("resize"));vv.dispatchEvent(new Event("scroll"));});await expect(page.locator(".lounge-shell")).toHaveAttribute("data-keyboard","open");
+  await expect.poll(async()=>Math.abs((await check()).bottomGap)).toBeLessThan(24);
+  await input.press("Enter");await expect(page.getByText("typing on Android",{exact:true})).toBeVisible();
+  await page.evaluate(()=>{const vv=window.visualViewport!;Reflect.deleteProperty(vv,"height");Reflect.deleteProperty(vv,"offsetTop");(document.activeElement as HTMLElement)?.blur();vv.dispatchEvent(new Event("resize"));});
+  await expect(page.locator(".lounge-shell")).toHaveAttribute("data-keyboard","closed");await expect(page.getByRole("navigation",{name:"Room navigation"})).toBeVisible();
+ }finally{await context.close();}
 });

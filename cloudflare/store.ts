@@ -1,5 +1,6 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Guest, Message, Placement, World } from "../lib/protocol";
+import { PRIVATE_RETENTION, type SocialEdge, type PrivateMessage } from "../lib/social";
 import type { Store, Report, Note } from "../server/store";
 
 export class SqliteStore implements Store {
@@ -16,7 +17,13 @@ export class SqliteStore implements Store {
     CREATE INDEX IF NOT EXISTS reports_created ON reports(created);
     CREATE TABLE IF NOT EXISTS worlds (day TEXT NOT NULL, guest_id TEXT NOT NULL, x INTEGER NOT NULL, y INTEGER NOT NULL, type TEXT NOT NULL, PRIMARY KEY(day,x,y), UNIQUE(day,guest_id));
     CREATE TABLE IF NOT EXISTS results (id TEXT PRIMARY KEY, type TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, result TEXT NOT NULL);
-    CREATE INDEX IF NOT EXISTS results_end ON results(end);`);
+    CREATE INDEX IF NOT EXISTS results_end ON results(end);
+    CREATE TABLE IF NOT EXISTS social_keys (guest_id TEXT PRIMARY KEY, public_key TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS friendships (a TEXT NOT NULL,b TEXT NOT NULL,requester TEXT NOT NULL,accepted INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(a,b));
+    CREATE INDEX IF NOT EXISTS friendships_b ON friendships(b);
+    CREATE TABLE IF NOT EXISTS private_messages (id TEXT PRIMARY KEY,sender TEXT NOT NULL,recipient TEXT NOT NULL,created INTEGER NOT NULL,body TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS private_messages_pair ON private_messages(sender,recipient,created);
+    CREATE INDEX IF NOT EXISTS private_messages_created ON private_messages(created);`);
   }
   private records<T>(query: string,...args: (string|number|null)[]): T[] {
     return this.sql.exec(query,...args).toArray() as unknown as T[];
@@ -24,6 +31,16 @@ export class SqliteStore implements Store {
   private rows<T>(query:string,...args:(string|number|null)[]):T[] {
     return this.records<{body:string}>(query,...args).map(r=>JSON.parse(r.body) as T);
   }
+  async publicKey(id:string){return this.records<{public_key:string}>("SELECT public_key FROM social_keys WHERE guest_id=?",id)[0]?.public_key??null;}
+  async registerKey(id:string,key:string){this.sql.exec("INSERT OR IGNORE INTO social_keys VALUES(?,?)",id,key);}
+  async edges(id:string):Promise<SocialEdge[]>{return this.records<SocialEdge>("SELECT * FROM friendships WHERE a=? OR b=?",id,id).map(e=>({...e,accepted:!!e.accepted}));}
+  async edge(a:string,b:string):Promise<SocialEdge|null>{const e=this.records<SocialEdge>("SELECT * FROM friendships WHERE a=? AND b=?",a,b)[0];return e?{...e,accepted:!!e.accepted}:null;}
+  async addEdge(a:string,b:string,requester:string){this.sql.exec("INSERT OR IGNORE INTO friendships(a,b,requester) VALUES(?,?,?)",a,b,requester);}
+  async acceptEdge(a:string,b:string,recipient:string){return !!this.records("UPDATE friendships SET accepted=1 WHERE a=? AND b=? AND requester<>? RETURNING a",a,b,recipient).length;}
+  async deleteEdge(a:string,b:string){this.sql.exec("DELETE FROM friendships WHERE a=? AND b=?",a,b);}
+  async privateMessages(a:string,b:string){return this.rows<PrivateMessage>("SELECT body FROM private_messages WHERE ((sender=? AND recipient=?) OR (sender=? AND recipient=?)) AND created>? ORDER BY created DESC LIMIT 100",a,b,b,a,Date.now()-PRIVATE_RETENTION).reverse();}
+  async privateMessage(id:string){return this.rows<PrivateMessage>("SELECT body FROM private_messages WHERE id=? AND created>?",id,Date.now()-PRIVATE_RETENTION)[0]??null;}
+  async savePrivateMessage(m:PrivateMessage){return !!this.records("INSERT OR IGNORE INTO private_messages VALUES(?,?,?,?,?) RETURNING id",m.id,m.sender,m.recipient,m.created,JSON.stringify(m)).length;}
   async guest(id:string) { return this.records<Guest>("SELECT id,name,avatar,mood,country FROM guests WHERE id=?",id)[0] ?? null; }
   async saveGuest(g:Guest) { this.sql.exec("INSERT INTO guests(id,name,avatar,mood,country) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,avatar=excluded.avatar,mood=excluded.mood,country=excluded.country",g.id,g.name,g.avatar,g.mood,g.country || null); }
   async banned(id:string) { return !!this.records<{banned:number}>("SELECT banned_until>? AS banned FROM guests WHERE id=?",Date.now(),id)[0]?.banned; }
@@ -58,6 +75,7 @@ export class SqliteStore implements Store {
   }
   async prune() {
     const now=Date.now();
+    this.sql.exec("DELETE FROM private_messages WHERE created<?",now-PRIVATE_RETENTION);
     this.sql.exec("DELETE FROM messages WHERE created<?",now-86400000);
     this.sql.exec("DELETE FROM reports WHERE created<?",now-30*86400000);
     this.sql.exec("DELETE FROM notes WHERE created<?",now-7*86400000);

@@ -12,6 +12,7 @@ import { newGuest } from "./guest";
 import { worldSvg } from "../lib/world-art";
 import { readSession, signSession, cookieToken, sessionCookie } from "./session";
 import { MemoryStore, PgStore, type Store } from "./store";
+import { SocialService, SocialError } from "./social";
 import { RateLimiter } from "./rate";
 import { definitions } from "./activities";
 import { createRoom, type RoomPeer } from "./room";
@@ -26,6 +27,7 @@ if (production && (!origin || !origin.startsWith("https://") || secret.length < 
 }
 const store: Store = process.env.DATABASE_URL ? new PgStore(process.env.DATABASE_URL) : new MemoryStore();
 const rate = new RateLimiter();
+const social = new SocialService(store);
 const cooldown = Number(process.env.ACTIVITY_COOLDOWN_MS || 30000);
 const capacity = roomCapacity(process.env.MAX_PARTICIPANTS);
 if (!Number.isFinite(cooldown) || cooldown < 0 || !Number.isInteger(capacity) || capacity < 2) throw new Error("Invalid room configuration");
@@ -76,6 +78,7 @@ const http = createServer(async (req,res) => {
     if (url.pathname === "/api/session" && req.method === "GET") {
       const id = readSession(cookieToken(req),secret);
       const guest = id && !await store.banned(id) ? await store.guest(id) : null;
+      if(guest)res.setHeader("Set-Cookie",sessionCookie(signSession(guest.id,secret),production));
       return json(res,200,{guest});
     }
     if (url.pathname === "/api/session" && req.method === "POST") {
@@ -93,6 +96,22 @@ const http = createServer(async (req,res) => {
       }
       res.setHeader("Set-Cookie",sessionCookie(signSession(guest.id,secret),production));
       return json(res,200,{guest});
+    }
+    if (url.pathname === "/api/social" || url.pathname === "/api/social/messages") {
+      const id=readSession(cookieToken(req),secret);
+      if(!id||!await store.guest(id)||await store.banned(id))return json(res,401,{error:"Session required"});
+      if(!rate.allow("social:"+id,90,60000))return json(res,429,{error:"Slow down a little"});
+      try {
+        if(req.method==="GET")return json(res,200,await room.enqueue<unknown>(()=>url.pathname.endsWith("/messages")?social.history(id,url.searchParams.get("contact")):social.list(id)));
+        if(req.method!=="POST"||url.pathname!=="/api/social")return json(res,405,{error:"Method not allowed"});
+        if(!validOrigin(req))return json(res,403,{error:"Invalid origin"});
+        const data=await body(req);
+        const action=data&&typeof data==="object"&&"action" in data?data.action:null;
+        if(action==="request"&&!rate.allow("friend-request:"+id,6,60000))return json(res,429,{error:"Slow down a little"});
+        if(action==="report"&&!rate.allow("private-report:"+id,5,60000))return json(res,429,{error:"Slow down a little"});
+        if(!rate.allow("social-write:"+id,25,60000))return json(res,429,{error:"Slow down a little"});
+        return json(res,200,await room.enqueue(async()=>{if(await store.banned(id))throw new SocialError("Session required",401);const r=await social.change(id,data);await room.refreshBlocks(id);room.notifySocial(r.notify);return {ok:true};}));
+      }catch(e){if(e instanceof SocialError)return json(res,e.status,{error:e.message});throw e;}
     }
     if (url.pathname === "/api/gallery" && req.method === "GET") return json(res,200,{days:await store.gallery()});
     if (url.pathname === "/api/stats" && req.method === "GET") return json(res,200,await store.stats(utcDay()));

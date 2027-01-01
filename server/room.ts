@@ -4,7 +4,7 @@ import { objects, threshold, utcDay, ROOM_FULL, type Guest, type Person, type Me
 import { profileSchema, placementSchema, messageSchema, moveSchema, reactionSchema, idSchema } from "../lib/validation";
 import type { Store } from "./store";
 import { RateLimiter } from "./rate";
-import {availableNickname,nicknameKey} from "../lib/nicknames";
+import {availableNickname} from "../lib/nicknames";
 import { ActivityEngine, definitions } from "./activities";
 
 export interface RoomPeer {
@@ -35,10 +35,8 @@ async function accountTime(id: string, m: Member, until: number) {
 }
 type Member = { person: Person; socket: RoomPeer; seen: number; blocks: Set<string>; lastText: string; repeats: number; accounted: number };
 const members = new Map<string, Member>();
-const pendingNames=new Map<string,string>();
 function nicknameFor(requested:string,id?:string) {
  const taken=[...members].filter(([other])=>other!==id).map(([,m])=>m.person.name);
- for(const [other,name] of pendingNames)if(other!==id)taken.push(name);
  return availableNickname(requested,taken);
 }
 const topics: Array<{id:string;text:string;author?:string;created:number;votes:Set<string>}> = [
@@ -47,9 +45,9 @@ const topics: Array<{id:string;text:string;author?:string;created:number;votes:S
   {id:randomUUID(),text:"Which fictional place would you visit for a day?",created:Date.now(),votes:new Set()}
 ];
 let work = Promise.resolve();
-function enqueue(fn: () => Promise<void> | void) {
+function enqueue<T>(fn: () => Promise<T> | T) {
   const p = work.then(fn);
-  work = p.catch(e => { console.error("Room operation failed", e instanceof Error ? e.message : "unknown"); });
+  work = p.then(()=>{},e => { console.error("Room operation failed", e instanceof Error ? e.message : "unknown"); });
   return p;
 }
 function active(now = Date.now()) {
@@ -104,7 +102,6 @@ function broadcast() {
 function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
   const id = guest.id;
   const { country: _privateCountry, ...publicGuest } = guest;
-  publicGuest.name=nicknameFor(guest.name,id);
   const member: Member = { person:{...publicGuest,x:0.15+Math.random()*0.7,y:0.72+Math.random()*0.15,seat:null,typing:false}, socket, seen:Date.now(), blocks:new Set(blocks), lastText:"", repeats:0, accounted:Date.now() };
   if (members.size >= capacity && !members.has(id)) { socket.emit("room:notice", ROOM_FULL); socket.disconnect(true); return; }
   const previous = members.get(id);
@@ -116,7 +113,6 @@ function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
   }
   void enqueue(async()=>{
     if(members.get(id)!==member)return;
-    if(member.person.name!==guest.name)await store.saveGuest({...guest,name:member.person.name});
     await store.visit(id,utcDay()); broadcast();
   }).catch(()=>{});
   function guarded<T>(key: string, max: number, ms: number, schema: z.ZodType<T>, payload: unknown, ack: Ack | undefined, fn: (data:T)=>Promise<void> | void) {
@@ -131,7 +127,7 @@ function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
         return ack({ok:false,error:"Session unavailable"});
       }
       try { await fn(parsed.data); ack({ok:true}); broadcast(); }
-      catch (e) { ack({ok:false,error:e instanceof Error && /^(Reply unavailable|Please avoid repeating messages|Message violates community rules|Message unavailable|Guest unavailable|Seat occupied|Interaction unavailable|Voting is unavailable right now|No activity to join|Action unavailable|Solo activity unavailable|You already contributed today or that square is occupied|Please keep topics safe and link-free|Topic already on the wall|The topic wall is full for now|Topic unavailable|That nickname is already in use\. Try another\.)$/.test(e.message) ? e.message : "Action failed"}); }
+      catch (e) { ack({ok:false,error:e instanceof Error && /^(Reply unavailable|Please avoid repeating messages|Message violates community rules|Message unavailable|Guest unavailable|Seat occupied|Interaction unavailable|Voting is unavailable right now|No activity to join|Action unavailable|Solo activity unavailable|You already contributed today or that square is occupied|Please keep topics safe and link-free|Topic already on the wall|The topic wall is full for now|Topic unavailable|Your username is permanent\.)$/.test(e.message) ? e.message : "Action failed"}); }
     }).catch(()=>ack({ok:false,error:"Action failed"}));
   }
   socket.on("note:submit",(text,ack)=>guarded("note",2,86400000,z.string().trim().min(5).max(240),text,ack,async t=>{
@@ -171,10 +167,10 @@ function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
   });
   socket.on("user:block",(target,ack)=>guarded("block",10,60000,idSchema,target,ack,async t=>{
     if (t===id || !await store.guest(t)) throw new Error("Guest unavailable");
-    await store.block(id,t); member.blocks.add(t);
+    await store.block(id,t); member.blocks.add(t); const [a,b]=id<t?[id,t]:[t,id]; await store.deleteEdge(a,b); notifySocial([id,t]);
   }));
   socket.on("user:unblock",(target,ack)=>guarded("block",10,60000,idSchema,target,ack,async t=>{
-    await store.unblock(id,t); member.blocks.delete(t);
+    await store.unblock(id,t); member.blocks.delete(t); notifySocial([id,t]);
   }));
   socket.on("report:send",(data,ack)=>guarded("report",5,60000,z.object({id:idSchema,reason:z.string().trim().min(3).max(300)}),data,ack,async d=>{
     const m = messages.find(m=>m.id===d.id && !member.blocks.has(m.author.id));
@@ -187,13 +183,10 @@ function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
     else { member.person.x=d.x; member.person.y=d.y; member.person.seat=null; }
   }));
   socket.on("avatar:update",(data,ack)=>guarded("profile",5,60000,profileSchema,data,ack,async d=>{
-    if(nicknameKey(nicknameFor(d.name,id))!==nicknameKey(d.name))throw new Error("That nickname is already in use. Try another.");
-    pendingNames.set(id,d.name);
-    try {
-      const g = {id,...d}; await store.saveGuest(g);
-      const {country: _country, ...publicProfile}=d; Object.assign(member.person,publicProfile);
-      await store.visit(id,utcDay());
-    } finally {pendingNames.delete(id);}
+    if(d.name!==member.person.name)throw new Error("Your username is permanent.");
+    const g = {id,...d}; await store.saveGuest(g);
+    const {country: _country, ...publicProfile}=d; Object.assign(member.person,publicProfile);
+    await store.visit(id,utcDay());
   }));
   socket.on("avatar:gesture",(data,ack)=>guarded("gesture",5,10000,z.object({emoji:reactionSchema,target:idSchema.optional()}),data,ack,d=>{
     if (d.target && (member.blocks.has(d.target) || members.get(d.target)?.blocks.has(id))) throw new Error("Interaction unavailable");
@@ -263,8 +256,10 @@ function tick() {
   });
 }
 
+function notifySocial(ids:string[]) {for(const id of new Set(ids))members.get(id)?.socket.emit("social:changed");}
 return {
-  active, connect, tick, enqueue, nicknameFor,
+  active, connect, tick, enqueue, nicknameFor, notifySocial,
+  async refreshBlocks(id:string) {const m=members.get(id);if(m){m.blocks=new Set(await store.blocks(id));broadcast();}},
   memberCount: () => members.size,
   available: (id?: string | null) => members.size < capacity || (!!id && members.has(id)),
   hasMember: (id: string) => members.has(id),

@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual, randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { idSchema } from "../lib/validation";
 export function signSession(id: string, secret: string, now = Date.now()) {
-  const payload = Buffer.from(JSON.stringify({ id, exp: now + 7 * 86400000 })).toString("base64url");
+  const payload = Buffer.from(JSON.stringify({ id, exp: now + 365 * 86400000 })).toString("base64url");
   return payload + "." + createHmac("sha256", secret).update(payload).digest("base64url");
 }
 export function readSession(token: string | undefined, secret: string, now = Date.now()): string | null {
@@ -22,5 +22,5 @@ export function cookieToken(req: IncomingMessage) {
 }
 export function newId() { return randomUUID(); }
 export function sessionCookie(token: string, secure: boolean) {
-  return "bt_session=" + token + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800" + (secure ? "; Secure" : "");
+  return "bt_session=" + token + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000" + (secure ? "; Secure" : "");
 }

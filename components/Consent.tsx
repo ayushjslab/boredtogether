@@ -22,7 +22,7 @@ export function Consent({onClose,onEnter}: {onClose:()=>void;onEnter:(g:Guest)=>
   <div className="dialog-head"><span className="eyebrow">Before you enter</span><button className="icon-button" onClick={onClose} aria-label="Close">×</button></div>
   <h2 id="consent-title">Welcome to the café.</h2><p>Join as a guest. Your chat messages will be visible to everyone in the lounge.</p>
   <label className="entry-name">Display name <span>(optional)</span><input aria-label="Display name (optional)" aria-describedby="entry-name-hint" value={name} maxLength={NICKNAME_MAX} placeholder="e.g. Alex or sleepycat" autoComplete="off" onChange={e=>{setName(e.target.value);setError("");}} aria-invalid={invalidName||undefined}/></label>
-  <p className="entry-name-hint" id="entry-name-hint">{invalidName?"Use a nickname of 2–20 characters that isn't a staff name.":"Leave blank for a random nickname. Others will see this name."}</p>
+  <p className="entry-name-hint" id="entry-name-hint">{invalidName?"Use a nickname of 2–20 characters that isn't a staff name.":"Leave blank for a random nickname. Your chosen name stays with this guest."}</p>
   <label className="check-line"><input type="checkbox" checked={age} onChange={e=>setAge(e.target.checked)}/> I am 18 or older.</label>
   <label className="check-line"><input type="checkbox" checked={rules} onChange={e=>setRules(e.target.checked)}/> <span>I accept the <Link href="/guidelines" target="_blank">community rules</Link>.</span></label>
   {error&&<p role="alert" className="error">{error}</p>}

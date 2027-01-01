@@ -42,6 +42,7 @@ export interface ClientEvents {
   "world:contribute": (data: Placement, ack: Ack) => void;
 }
 export interface ServerEvents {
+  "social:changed": () => void;
   "room:state": (state: RoomState) => void;
   "room:notice": (text: string) => void;
   "avatar:gesture": (data: { from: string; emoji: Reaction; target?: string }) => void;

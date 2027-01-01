@@ -81,7 +81,7 @@ test("the 40 guest limit rejects overflow and releases a seat without counting d
   await room.shutdown();
 });
 
-test("racing connections with the same initial nickname are distinct and persisted",async()=>{
+test("existing permanent names are never changed during reconnection",async()=>{
  const store=new MemoryStore();const room=await createRoom(store,{capacity:4,cooldown:0});
  const first:Guest={id:randomUUID(),name:"Alex",avatar:"mint",mood:""};
  const second:Guest={id:randomUUID(),name:"aLeX",avatar:"sky",mood:""};
@@ -90,8 +90,8 @@ test("racing connections with the same initial nickname are distinct and persist
  const snapshot=new Promise<import("../lib/protocol").RoomState>(resolve=>a.once("room:state",resolve));
  room.connect(a,first,[]);room.connect(b,second,[]);
  const state=await snapshot;
- assert.deepEqual(state.people.map(p=>p.name),["Alex","aLeX 2"]);
+ assert.deepEqual(state.people.map(p=>p.name),["Alex","aLeX"]);
  await room.enqueue(()=>{});
- assert.equal((await store.guest(second.id))!.name,"aLeX 2");
+ assert.equal((await store.guest(second.id))!.name,"aLeX");
  a.disconnect();b.disconnect();await room.shutdown();
 });

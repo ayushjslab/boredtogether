@@ -13,7 +13,7 @@ test("signed guest sessions reject tampering, expiry and wrong secrets",()=>{
  assert.equal(readSession(token,secret,1001),id);
  assert.equal(readSession(token,"b".repeat(32),1001),null);
  assert.equal(readSession(token+"x",secret,1001),null);
- assert.equal(readSession(token,secret,1000+7*86400000),null);
+ assert.equal(readSession(token,secret,1000+365*86400000),null);
  assert.equal(cookieToken({headers:{cookie:"other=1; bt_session="+token}} as never),token);
 });
 test("validation bounds untrusted inputs",()=>{

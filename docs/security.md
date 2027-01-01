@@ -7,7 +7,7 @@ The launch policy is 18+. The checkbox is self-declaration and does not verify a
 - Session cookies use HMAC signatures, expiry, HttpOnly and SameSite=Lax. Production requires HTTPS and sets Secure.
 - Socket connections and session creation validate origins. Inputs are bounded with Zod. React renders text as text.
 - The server bounds message lengths, movement and payload sizes, limits actions, detects repeated messages and filters a small set of unsafe phrases. These filters are limited and require human review.
-- Guests can block another guest and report a message. Blocking hides that author’s messages and topics for the blocker and prevents gestures between blocked guests. Guests can undo a block from their guest settings. The report form is usable on touchscreens.
+- Guests can block another guest and report a message. Blocking hides that author’s messages and topics for the blocker and prevents gestures, friend requests and private messages between blocked guests. Guests can undo a block from their guest settings. The report form is usable on touchscreens.
 - The operator opens `/admin` and enters `ADMIN_TOKEN`. The token stays in page memory. Operators can review reports, remove a message from chat without deleting its report evidence, suspend a guest for one hour, resolve reports and approve or reject guestbook notes. Reviewing and removing content are separate actions.
 - The admin token must be unique, random, kept out of source control and rotated if exposed. Admin API routes use bearer authorization and rate limits.
 - Production response headers include a content security policy, frame denial and disabled camera, microphone and geolocation permissions.
@@ -20,4 +20,14 @@ Country is optional and is never included in public profiles. Daily country tota
 
 ## Operational limits
 
-Anonymous users can clear cookies or automate browsers. The app does not provide identity verification, comprehensive content moderation, end-to-end encryption or a reliable defense against determined abuse. Add operational review, abuse monitoring, backups, provider-level rate limits and an incident response process before a public launch. Proxy trust must match the deployment's actual forwarded-header behavior. Do not enable it for directly exposed servers.
+Anonymous users can clear cookies or automate browsers. The app does not provide identity verification, comprehensive content moderation, or a reliable defense against determined abuse. Add operational review, abuse monitoring, backups, provider-level rate limits and an incident response process before a public launch. Proxy trust must match the deployment's actual forwarded-header behavior. Do not enable it for directly exposed servers.
+
+## Persistent guests and private-chat encryption
+
+Guest names are immutable after creation. Friend codes use the full unique guest UUID (not an authentication secret). The 365-day signed cookie is renewed on session lookup; clearing or expiring it loses access. Friendship is mutual, with up to 100 relationships and one request per unordered pair. Requests, sends, key registration, reports and blocking are authenticated and serialized with room state; only accepted, non-blocked, non-banned participants may access their conversation.
+
+Private messages use browser Web Crypto: non-extractable P-256 ECDH private keys in IndexedDB, HKDF-SHA-256 with both identities and public keys, and AES-256-GCM with a fresh random 96-bit IV and authenticated message ID, sender and recipient. The service stores only encrypted envelopes and necessary metadata. Public encryption keys are immutable; contacts' first observed keys are pinned locally, and mismatches fail closed. Compare the full fingerprints out of band for stronger identity verification; there is no automatic cryptographic identity proof on first contact. HTTPS/WSS protects public traffic in transit but public messages are server-readable for moderation. Private chat has no forward secrecy, key recovery, key rotation, multi-device sync or protection from compromised browsers/site JavaScript. No cryptographic audit has been conducted. Age and identity remain self-declared.
+
+Private encrypted messages expire after 30 days and only the latest 100 per conversation are returned. Reports intentionally disclose the selected message and reason to moderators (recipient-supplied evidence is not independently authenticated plaintext). Public chat moderation remains unchanged. Both types of reports expire after 30 days.
+
+Translation uses browser-native LanguageDetector and Translator APIs, detects the source language and targets the browser's preferred language. It runs locally when supported, with original text retained and an opt-out switch. On first model download a user gesture may be required; unsupported or unavailable models fall back to originals. There is no external translation API, no API key, and no guaranteed universal language coverage.
