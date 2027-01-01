@@ -13,6 +13,7 @@ import { worldSvg } from "../lib/world-art";
 import { readSession, signSession, cookieToken, sessionCookie } from "./session";
 import { MemoryStore, PgStore, type Store } from "./store";
 import { SocialService, SocialError } from "./social";
+import { DeviceSessions } from "./device";
 import { RateLimiter } from "./rate";
 import { definitions } from "./activities";
 import { createRoom, type RoomPeer } from "./room";
@@ -28,6 +29,7 @@ if (production && (!origin || !origin.startsWith("https://") || secret.length < 
 const store: Store = process.env.DATABASE_URL ? new PgStore(process.env.DATABASE_URL) : new MemoryStore();
 const rate = new RateLimiter();
 const social = new SocialService(store);
+const device = new DeviceSessions(store);
 const cooldown = Number(process.env.ACTIVITY_COOLDOWN_MS || 30000);
 const capacity = roomCapacity(process.env.MAX_PARTICIPANTS);
 if (!Number.isFinite(cooldown) || cooldown < 0 || !Number.isInteger(capacity) || capacity < 2) throw new Error("Invalid room configuration");
@@ -72,6 +74,7 @@ const http = createServer(async (req,res) => {
   try {
     const url = new URL(req.url || "/", "http://localhost");
     if (url.pathname.startsWith("/api/admin/") && !rate.allow("admin:"+ip(req),60,60000)) return json(res,429,{error:"Too many requests"});
+    if (url.pathname.startsWith("/api/")) url.pathname=url.pathname.replace(/\/+$/,"");
     if (url.pathname === "/api/status" && req.method === "GET") {
       return json(res,200,{ online:room.active().size, capacity, full:!room.available(), canJoin:room.available(readSession(cookieToken(req),secret)) });
     }
@@ -96,6 +99,13 @@ const http = createServer(async (req,res) => {
       }
       res.setHeader("Set-Cookie",sessionCookie(signSession(guest.id,secret),production));
       return json(res,200,{guest});
+    }
+    if(url.pathname==="/api/session/device"){
+      if(req.method!=="POST")return json(res,405,{error:"Method not allowed"});
+      if(!validOrigin(req))return json(res,403,{error:"Invalid origin"});
+      if(!rate.allow("device:"+ip(req),40,60000))return json(res,429,{error:"Try again later"});
+      try{const result=await device.handle(readSession(cookieToken(req),secret),await body(req));if(result.guest)res.setHeader("Set-Cookie",sessionCookie(signSession(result.guest.id,secret),production));return json(res,200,result.data);}
+      catch(e){if(e instanceof SocialError)return json(res,e.status,{error:e.message});throw e;}
     }
     if (url.pathname === "/api/social" || url.pathname === "/api/social/messages") {
       const id=readSession(cookieToken(req),secret);

@@ -7,6 +7,8 @@ export type Note = { id: string; guest: string; text: string; status: string; cr
 export type Report = { id: string; reporter: string; target: string; messageId: string; reason: string; evidence: Message; created: number; status: string };
 export interface Store extends SocialStore {
   guest(id: string): Promise<Guest | null>;
+  deviceKey(id:string):Promise<string|null>;
+  registerDeviceKey(id:string,key:string):Promise<void>;
   saveGuest(g: Guest): Promise<void>;
   banned(id: string): Promise<boolean>;
   ban(id: string, until: number): Promise<void>;
@@ -35,6 +37,9 @@ export interface Store extends SocialStore {
   close(): Promise<void>;
 }
 export class MemoryStore implements Store {
+  private deviceKeys=new Map<string,string>();
+  async deviceKey(id:string){return this.deviceKeys.get(id)??null;}
+  async registerDeviceKey(id:string,key:string){if(!this.deviceKeys.has(id))this.deviceKeys.set(id,key);}
   private keys = new Map<string,string>(); private friendships = new Map<string,SocialEdge>(); private dms = new Map<string,PrivateMessage>();
   async publicKey(id:string){return this.keys.get(id)??null;}
   async registerKey(id:string,key:string){if(!this.keys.has(id))this.keys.set(id,key);}
@@ -88,6 +93,8 @@ export class MemoryStore implements Store {
 }
 export class PgStore implements Store {
   private pool: Pool;
+  async deviceKey(id:string){return (await this.pool.query("SELECT public_key FROM device_keys WHERE guest_id=$1",[id])).rows[0]?.public_key??null;}
+  async registerDeviceKey(id:string,key:string){await this.pool.query("INSERT INTO device_keys VALUES($1,$2) ON CONFLICT DO NOTHING",[id,key]);}
   async publicKey(id:string){const r=await this.pool.query("SELECT public_key FROM social_keys WHERE guest_id=$1",[id]);return r.rows[0]?.public_key??null;}
   async registerKey(id:string,key:string){await this.pool.query("INSERT INTO social_keys VALUES($1,$2) ON CONFLICT DO NOTHING",[id,key]);}
   async edges(id:string):Promise<SocialEdge[]>{return (await this.pool.query("SELECT a,b,requester,accepted FROM friendships WHERE a=$1 OR b=$1",[id])).rows;}

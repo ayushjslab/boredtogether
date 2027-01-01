@@ -18,6 +18,7 @@ export class SqliteStore implements Store {
     CREATE TABLE IF NOT EXISTS worlds (day TEXT NOT NULL, guest_id TEXT NOT NULL, x INTEGER NOT NULL, y INTEGER NOT NULL, type TEXT NOT NULL, PRIMARY KEY(day,x,y), UNIQUE(day,guest_id));
     CREATE TABLE IF NOT EXISTS results (id TEXT PRIMARY KEY, type TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, result TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS results_end ON results(end);
+    CREATE TABLE IF NOT EXISTS device_keys (guest_id TEXT PRIMARY KEY, public_key TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS social_keys (guest_id TEXT PRIMARY KEY, public_key TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS friendships (a TEXT NOT NULL,b TEXT NOT NULL,requester TEXT NOT NULL,accepted INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(a,b));
     CREATE INDEX IF NOT EXISTS friendships_b ON friendships(b);
@@ -31,6 +32,8 @@ export class SqliteStore implements Store {
   private rows<T>(query:string,...args:(string|number|null)[]):T[] {
     return this.records<{body:string}>(query,...args).map(r=>JSON.parse(r.body) as T);
   }
+  async deviceKey(id:string){return this.records<{public_key:string}>("SELECT public_key FROM device_keys WHERE guest_id=?",id)[0]?.public_key??null;}
+  async registerDeviceKey(id:string,key:string){this.sql.exec("INSERT OR IGNORE INTO device_keys VALUES(?,?)",id,key);}
   async publicKey(id:string){return this.records<{public_key:string}>("SELECT public_key FROM social_keys WHERE guest_id=?",id)[0]?.public_key??null;}
   async registerKey(id:string,key:string){this.sql.exec("INSERT OR IGNORE INTO social_keys VALUES(?,?)",id,key);}
   async edges(id:string):Promise<SocialEdge[]>{return this.records<SocialEdge>("SELECT * FROM friendships WHERE a=? OR b=?",id,id).map(e=>({...e,accepted:!!e.accepted}));}

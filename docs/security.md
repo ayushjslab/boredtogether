@@ -31,3 +31,7 @@ Private messages use browser Web Crypto: non-extractable P-256 ECDH private keys
 Private encrypted messages expire after 30 days and only the latest 100 per conversation are returned. Reports intentionally disclose the selected message and reason to moderators (recipient-supplied evidence is not independently authenticated plaintext). Public chat moderation remains unchanged. Both types of reports expire after 30 days.
 
 Translation uses browser-native LanguageDetector and Translator APIs, detects the source language and targets the browser's preferred language. It runs locally when supported, with original text retained and an opt-out switch. On first model download a user gesture may be required; unsupported or unavailable models fall back to originals. There is no external translation API, no API key, and no guaranteed universal language coverage.
+
+### Device-bound guest recovery
+
+A non-exportable ECDSA P-256 signing key in IndexedDB can recover the original guest session after cookie loss. The server registers its public key only with an authenticated guest cookie and never allows replacement; recovery uses an expiring, single-use, identity-bound random challenge and a valid signature, with origin checks and rate limits. The key is separate from the encryption key; recovery issues a fresh signed HttpOnly cookie, does not bypass suspensions, and cannot restore keys if all browser data is removed. In-app browser storage may be separate or ephemeral. There is no device fingerprinting.

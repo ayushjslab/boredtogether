@@ -198,7 +198,7 @@ test("quiet rooms contain only real public chat and preserve the guest draft",as
 });
 
 
-test("guests pick permanent nicknames and receive distinct friend codes",async({browser})=>{
+test("guests pick permanent nicknames and recover on the same browser",async({browser})=>{
  const aContext=await browser.newContext({viewport:{width:1440,height:900}});
  const bContext=await browser.newContext({viewport:{width:320,height:640},hasTouch:true,isMobile:true});
  const a=await aContext.newPage(),b=await bContext.newPage();
@@ -215,13 +215,15 @@ test("guests pick permanent nicknames and receive distinct friend codes",async({
   await b.getByRole("button",{name:"Your guest"}).click();
   await expect(b.getByRole("textbox",{name:"Nickname"})).toHaveValue("Alex 2");
   await expect(b.getByRole("textbox",{name:"Nickname"})).toHaveAttribute("readonly", "");
-  const code=await b.getByRole("textbox",{name:"Permanent friend code"}).inputValue();
+  const before=await b.evaluate(async()=> (await (await fetch("/api/session")).json()).guest.id);
   await b.getByRole("button",{name:"Save guest"}).click();
   await expect(b.getByRole("dialog")).toHaveCount(0);
+  await bContext.clearCookies();
   await b.reload();await expect(b.getByText("Live",{exact:true})).toBeVisible();
+  expect(await b.evaluate(async()=> (await (await fetch("/api/session")).json()).guest.id)).toBe(before);
   await b.getByRole("button",{name:"Your guest"}).click();
   await expect(b.getByRole("textbox",{name:"Nickname"})).toHaveValue("Alex 2");
-  await expect(b.getByRole("textbox",{name:"Permanent friend code"})).toHaveValue(code);
+  await expect(b.getByRole("textbox",{name:"Permanent friend code"})).toHaveCount(0);
   expect(await b.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
  }finally{await aContext.close();await bContext.close();}
 });
@@ -231,12 +233,12 @@ test("two browsers accept friendship and exchange encrypted Unicode DMs on deskt
  const a=await desktop.newPage(),b=await mobile.newPage();
  try {
   for(const p of [a,b]){await p.goto("/lounge");await p.getByLabel("I am 18 or older.").check();await p.getByLabel(/I accept the/).check();await p.getByRole("dialog").getByRole("button",{name:"Enter the lounge"}).click();await expect(p.getByText("Live",{exact:true})).toBeVisible();await p.getByRole("tab",{name:"Friends"}).click();await expect(p.getByText(/Private encryption ready/)).toBeVisible();}
-  const code=await b.getByRole("textbox",{name:"Your friend code"}).inputValue();
-  await a.getByRole("textbox",{name:"Friend code",exact:true}).fill(code);await a.getByRole("button",{name:"Add",exact:true}).click();await expect(b.getByRole("button",{name:"Accept",exact:true})).toBeVisible();await b.getByRole("button",{name:"Accept",exact:true}).click();
+  await expect(a.getByRole("textbox",{name:/friend code/i})).toHaveCount(0);
+  await a.locator(".friend-quick-add").click();await expect(b.getByRole("button",{name:"Accept",exact:true})).toBeVisible();await b.getByRole("button",{name:"Accept",exact:true}).click();
   await expect(a.getByRole("button",{name:"Chat",exact:true})).toBeVisible();await a.getByRole("button",{name:"Chat",exact:true}).click();await b.locator(".friends-panel").getByRole("button",{name:"Chat",exact:true}).click();
   await expect(a.getByText(/End-to-end encrypted/)).toBeVisible();await expect(b.getByText(/End-to-end encrypted/)).toBeVisible();
   await a.getByRole("textbox",{name:"Private message"}).fill("hello from a friend नमस्ते");await a.getByRole("button",{name:"Send",exact:true}).click();await expect(b.getByText("hello from a friend नमस्ते")).toBeVisible();
-  await b.reload();await expect(b.getByText("Live",{exact:true})).toBeVisible();await b.getByRole("tab",{name:"Friends"}).click();await b.locator(".friends-panel").getByRole("button",{name:"Chat",exact:true}).click();await expect(b.getByText("hello from a friend नमस्ते")).toBeVisible();
+  await mobile.clearCookies();await b.reload();await expect(b.getByText("Live",{exact:true})).toBeVisible();await b.getByRole("tab",{name:"Friends"}).click();await b.locator(".friends-panel").getByRole("button",{name:"Chat",exact:true}).click();await expect(b.getByText("hello from a friend नमस्ते")).toBeVisible();
   const privateInput=b.getByRole("textbox",{name:"Private message"});await privateInput.focus();await privateInput.fill("mobile reply");await b.setViewportSize({width:390,height:385});await expect(b.locator(".lounge-shell")).toHaveAttribute("data-keyboard","open");
   await expect.poll(async()=>b.evaluate(()=>Math.abs(window.visualViewport!.offsetTop+window.visualViewport!.height-document.querySelector(".friends-panel .compose")!.getBoundingClientRect().bottom))).toBeLessThan(24);
   await privateInput.press("Enter");await expect(a.getByText("mobile reply",{exact:true})).toBeVisible();await privateInput.blur();await b.setViewportSize({width:390,height:844});

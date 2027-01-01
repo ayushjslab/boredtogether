@@ -63,6 +63,18 @@ try{
   assert.equal((await social(a,encrypted)).status,200);assert.equal((await social(a,encrypted)).status,200);
   const dm=await social(b,undefined,a.id);assert.equal(dm.body.messages.length,1);assert.equal(dm.body.messages[0].ciphertext,ciphertext);assert.ok(!JSON.stringify(dm).includes("private worker test"));
   assert.equal((await mf.dispatchFetch(origin+"/api/social",{method:"GET"})).status,401);
+  assert.equal((await mf.dispatchFetch(origin+"/api/social/",{method:"GET"})).status,401);
+  const device=async(data,cookie)=>mf.dispatchFetch(origin+"/api/session/device",{method:"POST",headers:{Origin:origin,"Content-Type":"application/json",...(cookie?{Cookie:cookie}:{})},body:JSON.stringify(data)});
+  const devicePair=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},false,["sign","verify"]);
+  const devicePublic=Buffer.from(await crypto.subtle.exportKey("raw",devicePair.publicKey)).toString("base64url");
+  assert.equal((await device({action:"register",key:devicePublic})).status,401);
+  assert.equal((await device({action:"register",key:devicePublic},a.cookie)).status,200);
+  const {nonce}=await (await device({action:"challenge",id:a.id})).json();
+  const signature=Buffer.from(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},devicePair.privateKey,new TextEncoder().encode("bt.device.recovery.v1|"+a.id+"|"+nonce))).toString("base64url");
+  const recovered=await device({action:"recover",id:a.id,nonce,signature});
+  assert.equal(recovered.status,200);assert.equal((await recovered.json()).guest.id,a.id);
+  assert.equal((await device({action:"recover",id:a.id,nonce,signature})).status,401);
+
   assert.equal((await emit(a,"chat:send",{text:"moderation sample"})).ok,true);
   const sample=await wait(()=>b.state.messages.find(m=>m.text==="moderation sample"));
   assert.equal((await emit(b,"report:send",{id:sample.id,reason:"Moderation test"})).ok,true);

@@ -1,7 +1,8 @@
 "use client";
-import { Friends, socialRequest } from "./Friends";
+import { Friends } from "./Friends";
+import { socialRequest,useFriends,type FocusContact } from "./useFriends";
 import { TranslatedText, TranslationSetting } from "./TranslatedText";
-import { friendCode } from "../lib/social";
+import {loadGuestSession} from "../lib/device-session";
 import { useChatViewport, useKeepChatBottom } from "./useChatViewport";
 import { useChatComposer } from "./useChatComposer";
 import { countryCodes } from "../lib/countries";
@@ -22,10 +23,12 @@ export function Lounge() {
  const socket=useRef<RoomConnection|null>(null);
  const [unread,setUnread]=useState(false);
  const [chatTab,setChatTab]=useState<"public"|"friends">("public"),[socialVersion,setSocialVersion]=useState(0),[friendUnread,setFriendUnread]=useState(false),[translation,setTranslation]=useState(true);
+ const [focusContact,setFocusContact]=useState<FocusContact|null>(null);
+ const social=useFriends(guest?.id,socialVersion);
  const socialChanged=useCallback(()=>setSocialVersion(v=>v+1),[]);
  useEffect(()=>{try{setTranslation(localStorage.getItem("bt-auto-translate")!=="off");}catch{}},[]);
  function toggleTranslation(value:boolean){setTranslation(value);try{localStorage.setItem("bt-auto-translate",value?"on":"off");}catch{}}
- function openFriends(){setChatTab("friends");setMobileView("chat");setFriendUnread(false);}
+ function openFriends(contact:FocusContact|null=null){setFocusContact(contact);setChatTab("friends");setMobileView("chat");setFriendUnread(false);}
 
  const usedIcebreakers=useRef(new Set<string>());
  const [mobileView,setMobileView]=useState<"chat"|"lounge"|"activities">("chat");
@@ -69,7 +72,7 @@ export function Lounge() {
  useEffect(() => () => { if (noticeTimer.current) clearTimeout(noticeTimer.current); }, []);
  useEffect(()=>{
   let live=true;
-  fetch("/api/session",{cache:"no-store"}).then(r=>r.json()).then(d=>{if(live){setGuest(d.guest || null);setConsent(!d.guest);}}).catch(()=>{if(live)setConsent(true);}).finally(()=>{if(live)setLoaded(true);});
+  loadGuestSession().then(g=>{if(live){setGuest(g);setConsent(!g);}}).catch(()=>{if(live)setConsent(true);}).finally(()=>{if(live)setLoaded(true);});
   return ()=>{live=false;};
  },[]);
  useEffect(()=>{
@@ -125,7 +128,7 @@ export function Lounge() {
   document.getElementById("chat-message")?.focus();
  }
  const typists = room?.people.filter(p => p.id !== guest?.id && !blocked.includes(p.id) && p.typing).map(p => p.name) ?? [];
- async function addFriend(id:string){try{await socialRequest({action:"request",target:id});socialChanged();flash("Friend request sent");}catch(e){flash(e instanceof Error?e.message:"Could not add friend");}}
+ async function addFriend(id:string){try{const existing=social.list.find(f=>f.contact.id===id);if(existing){openFriends(existing.contact);return;}await socialRequest({action:"request",target:id});await social.refresh();socialChanged();flash("Friend request sent");}catch(e){flash(e instanceof Error?e.message:"Could not add friend");}}
  function changeBlock(id:string,unblock=false) {
   action(a=>socket.current!.emit(unblock?"user:unblock":"user:block",id,r=>{
    if(r.ok){socialChanged();flash(unblock?"Guest unblocked":"Guest blocked. You can undo this in Your guest.");}
@@ -169,7 +172,7 @@ export function Lounge() {
     </div>
     <details className="guest-roster">
      <summary><span>Who's here</span><span>{room?.people.length ?? 0} / {room?.capacity ?? ROOM_CAPACITY} <span aria-hidden="true">⌄</span></span></summary>
-     <ul>{room?.people.map(person=><li key={person.id}><PixelAvatar avatar={person.avatar} size={28}/><span>{person.name}{person.id===guest.id&&<small> · you</small>}{person.mood&&<small className="roster-mood">{person.mood}</small>}</span>{person.id!==guest.id&&<>{!blocked.includes(person.id)&&<><button className="secondary friend-roster" aria-label={"Add "+person.name+" as friend"} onClick={()=>void addFriend(person.id)}>＋</button><button className="secondary" aria-label={"Wave at "+person.name} onClick={()=>action(a=>socket.current!.emit("avatar:gesture",{emoji:"👋",target:person.id},a))}>👋</button></>}<button className="secondary roster-block" aria-label={(blocked.includes(person.id)?"Unblock ":"Block ")+person.name} onClick={()=>changeBlock(person.id,blocked.includes(person.id))}>{blocked.includes(person.id)?"Unblock":"Block"}</button></>}</li>)}</ul>
+     <ul>{room?.people.map(person=><li key={person.id}><PixelAvatar avatar={person.avatar} size={28}/><span>{person.name}{person.id===guest.id&&<small> · you</small>}{person.mood&&<small className="roster-mood">{person.mood}</small>}</span>{person.id!==guest.id&&<>{!blocked.includes(person.id)&&<><button className="secondary friend-roster" aria-label={social.list.some(f=>f.contact.id===person.id)?"Friend options for "+person.name:"Add "+person.name+" as friend"} onClick={()=>void addFriend(person.id)}>{social.list.some(f=>f.contact.id===person.id)?"✓":"＋"}</button><button className="secondary" aria-label={"Wave at "+person.name} onClick={()=>action(a=>socket.current!.emit("avatar:gesture",{emoji:"👋",target:person.id},a))}>👋</button></>}<button className="secondary roster-block" aria-label={(blocked.includes(person.id)?"Unblock ":"Block ")+person.name} onClick={()=>changeBlock(person.id,blocked.includes(person.id))}>{blocked.includes(person.id)?"Unblock":"Block"}</button></>}</li>)}</ul>
     </details>
     <div className="panel-tabs" role="tablist" aria-label="Room panels">
      <button role="tab" aria-selected={tab==="activity"} onClick={()=>setTab("activity")}>Activities</button>
@@ -214,8 +217,8 @@ export function Lounge() {
     </section>}
    </section>
    <section className="chat-panel" aria-label={chatTab==="public"?"Public chat":"Friends and private chat"}>
-    <div className="chat-switch" role="tablist" aria-label="Chat conversations"><button role="tab" aria-selected={chatTab==="public"} onClick={()=>setChatTab("public")}>Public chat</button><button role="tab" aria-selected={chatTab==="friends"} onClick={openFriends}>Friends {friendUnread&&chatTab!=="friends"&&<i className="nav-dot"/>}</button></div>
-    {chatTab==="friends"?<Friends guest={guest} version={socialVersion} translation={translation} onBack={()=>setChatTab("public")} onChange={socialChanged}/>:<>
+    <div className="chat-switch" role="tablist" aria-label="Chat conversations"><button role="tab" aria-selected={chatTab==="public"} onClick={()=>setChatTab("public")}>Public chat</button><button role="tab" aria-selected={chatTab==="friends"} onClick={()=>openFriends()}>Friends {friendUnread&&chatTab!=="friends"&&<i className="nav-dot"/>}</button></div>
+    {chatTab==="friends"?<Friends guest={guest} version={socialVersion} translation={translation} onBack={()=>setChatTab("public")} onChange={socialChanged} people={room?.people??[]} blocked={blocked} focus={focusContact} social={social}/>:<>
     <div className="chat-title"><h2>Public chat</h2><span className="live-count"><i className={connected ? "live-dot" : "live-dot offline"}/>{connected ? "Live" : status==="Connecting" ? "Joining…" : "Offline"}</span></div>
     <p className="chat-disclaimer">Messages are visible to everyone in the lounge.</p><TranslationSetting enabled={translation} onChange={toggleTranslation}/>
     {quiet&&<div className="chat-starters">
@@ -225,7 +228,7 @@ export function Lounge() {
      {connected&&!room?.messages.length&&<div className="chat-empty"><PixelAvatar avatar="lilac" size={42}/><strong>{room?.people.length===1?"You have the café to yourself.":"The chat is quiet."}</strong><span>Say hello, or invite someone to hang out.</span><button className="secondary" onClick={invite}>Invite a friend</button></div>}
      {room?.messages.map(m=><article className="message" key={m.id}>
       <PixelAvatar avatar={m.author.avatar} size={30}/><div className="message-body">
-       <div className="message-meta"><strong>{m.author.name}</strong><time>{new Date(m.created).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}</time></div>
+       <div className="message-meta">{m.author.id===guest.id?<strong>{m.author.name}</strong>:<button className="message-person" title="View friend options" aria-label={"Friend options for "+m.author.name} onClick={()=>openFriends(m.author)}>{m.author.name}</button>}<time>{new Date(m.created).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}</time></div>
        {m.replyTo&&<div className="reply-preview">↳ {room.messages.find(v=>v.id===m.replyTo)?.text.slice(0,65) || "Earlier message"}</div>}
        <TranslatedText text={m.text} enabled={translation&&m.author.id!==guest.id}/>
        <div className="message-actions">
@@ -237,7 +240,7 @@ export function Lounge() {
           document.getElementById("chat-message")?.focus();
          }}>Reply</button>
          {reactions.map(e=><button key={e} onClick={()=>action(a=>socket.current!.emit("chat:react",{id:m.id,emoji:e},a))}>{e}</button>)}
-         {m.author.id!==guest.id&&<><button onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");void addFriend(m.author.id);}}>Add friend</button><button onClick={()=>action(a=>socket.current!.emit("avatar:gesture",{emoji:"👋",target:m.author.id},a))}>Wave</button>
+         {m.author.id!==guest.id&&<><button onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");void addFriend(m.author.id);}}>{social.list.some(f=>f.contact.id===m.author.id)?"Friend options":"Add friend"}</button><button onClick={()=>action(a=>socket.current!.emit("avatar:gesture",{emoji:"👋",target:m.author.id},a))}>Wave</button>
           <button onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");changeBlock(m.author.id);}}>Block</button>
           <button onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");showReport(m.id,m.author.name);}}>Report</button></>}
         </div></details>
@@ -260,7 +263,7 @@ export function Lounge() {
   </div>
   {profileOpen&&<dialog ref={profileDialog} className="profile-modal" aria-label="Your guest" onCancel={()=>setProfileOpen(false)}>
    <div className="dialog-head"><h2>Your guest</h2><button className="icon-button" aria-label="Close guest settings" onClick={()=>setProfileOpen(false)}>×</button></div>
-   <label>Nickname<input value={name} readOnly/></label><small>Username is permanent. Your unique friend code:</small><label><input aria-label="Permanent friend code" readOnly value={friendCode(guest.id)} onFocus={e=>e.target.select()}/></label><TranslationSetting enabled={translation} onChange={toggleTranslation}/>
+   <label>Nickname<input value={name} readOnly/></label><small>Your permanent name is remembered in this browser.</small><TranslationSetting enabled={translation} onChange={toggleTranslation}/>
    <div className="avatar-picker">{avatars.map(a=><button key={a} aria-label={a+" avatar"} aria-pressed={avatar===a} className={avatar===a?"selected":""} onClick={()=>setAvatar(a)}><PixelAvatar avatar={a} size={36}/></button>)}</div>
    <label>Mood<select value={mood} onChange={e=>setMood(e.target.value)}><option value="">No mood</option>{moods.map(m=><option key={m}>{m}</option>)}</select></label>
    <label>Country (optional, aggregate only)<select value={country} onChange={e=>setCountry(e.target.value)}><option value="">Prefer not to say</option>

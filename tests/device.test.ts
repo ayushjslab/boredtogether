@@ -1,0 +1,24 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
+import {DeviceSessions} from "../server/device";
+import {MemoryStore} from "../server/store";
+test("device recovery preserves identity, rejects unauthenticated registration, key replacement, invalid proof and replay",async()=>{
+ const store=new MemoryStore(),id=randomUUID();
+ await store.saveGuest({id,name:"Fate",avatar:"peach",mood:""});
+ const service=new DeviceSessions(store);
+ const key=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},false,["sign","verify"]);
+ const publicKey=Buffer.from(await crypto.subtle.exportKey("raw",key.publicKey)).toString("base64url");
+ await assert.rejects(service.handle(null,{action:"register",key:publicKey}),{status:401});
+ await service.handle(id,{action:"register",key:publicKey});
+ const other=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},false,["sign","verify"]);
+ await assert.rejects(service.handle(id,{action:"register",key:Buffer.from(await crypto.subtle.exportKey("raw",other.publicKey)).toString("base64url")}),{status:409});
+ const proof=async(privateKey:CryptoKey)=>{const result=await service.handle(null,{action:"challenge",id});const nonce=(result.data as {nonce:string}).nonce;const signature=Buffer.from(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},privateKey,new TextEncoder().encode("bt.device.recovery.v1|"+id+"|"+nonce))).toString("base64url");return {action:"recover",id,nonce,signature};};
+ await assert.rejects(service.handle(null,await proof(other.privateKey)),{status:401});
+ const request=await proof(key.privateKey);
+ const attempts=await Promise.allSettled([service.handle(null,request),service.handle(null,request)]);
+ assert.equal(attempts.filter(r=>r.status==="fulfilled").length,1);
+ const success=attempts.find(r=>r.status==="fulfilled");assert.equal(success?.value.guest?.name,"Fate");
+ await store.ban(id,Date.now()+60000);
+ await assert.rejects(service.handle(null,await proof(key.privateKey)),{status:401});
+});

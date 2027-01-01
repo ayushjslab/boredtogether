@@ -4,6 +4,7 @@ import { usePublicData } from "./usePublicData";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CafeScene } from "./CafeScene";
+import {loadGuestSession} from "../lib/device-session";
 import { Consent } from "./Consent";
 export function Home() {
  const {data, error} = usePublicData("status", 10_000);
@@ -13,8 +14,7 @@ export function Home() {
   if(checking)return;
   setChecking(true);
   try {
-   const r=await fetch("/api/session",{cache:"no-store",signal:AbortSignal.timeout(5000)});
-   if(r.ok && (await r.json()).guest?.id) {router.push("/lounge");return;}
+   if(await loadGuestSession()) {router.push("/lounge");return;}
   } catch {/* A new or temporarily unavailable session can use the normal consent flow. */}
   finally {setChecking(false);}
   setConsent(true);

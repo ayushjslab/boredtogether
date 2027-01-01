@@ -8,6 +8,7 @@ import { worldSvg } from "../lib/world-art";
 import { readSession, signSession, sessionCookie } from "../server/session";
 import { createRoom, type RoomPeer } from "../server/room";
 import { SocialService, SocialError } from "../server/social";
+import { DeviceSessions } from "../server/device";
 import { RateLimiter } from "../server/rate";
 import { SqliteStore } from "./store";
 
@@ -86,6 +87,7 @@ class WorkerPeer implements RoomPeer {
 export class LoungeRoom {
   private store:SqliteStore;
   private social:SocialService;
+  private device:DeviceSessions;
   private ready:Promise<Awaited<ReturnType<typeof createRoom>>>;
   private rate=new RateLimiter();
   private timer:ReturnType<typeof setInterval>|undefined;
@@ -94,6 +96,7 @@ export class LoungeRoom {
   constructor(private ctx:DurableObjectState,private env:Env) {
     this.store=new SqliteStore(ctx.storage.sql);
     this.social=new SocialService(this.store);
+    this.device=new DeviceSessions(this.store);
     this.capacity=roomCapacity(env.MAX_PARTICIPANTS);
     this.ready=ctx.blockConcurrencyWhile(async()=>{
       const room=await createRoom(this.store,{capacity:this.capacity,cooldown:Math.max(0,Number(env.ACTIVITY_COOLDOWN_MS)||30000),eventHour:env.EVENT_UTC_HOUR,eventActivity:env.EVENT_ACTIVITY},this.rate);
@@ -114,8 +117,8 @@ export class LoungeRoom {
   }
   async fetch(req:Request) {
     try {
-      const room=await this.ready,url=new URL(req.url),path=url.pathname,method=req.method,secret=this.env.SESSION_SECRET;
-      if(path==="/health")return json({ok:true,configured:!!secret&&secret.length>=32});
+      const room=await this.ready,url=new URL(req.url),path=url.pathname.replace(/\/+$/,"")||"/",method=req.method,secret=this.env.SESSION_SECRET;
+      if(path==="/health")return json({ok:true,configured:!!secret&&secret.length>=32,features:["social","device-recovery"]});
       if(path==="/api/status"&&method==="GET")return json({online:room.active().size,capacity:this.capacity,full:!room.available(),canJoin:room.available(secret?readSession(cookie(req),secret):null)});
       if(path==="/api/gallery"&&method==="GET")return json({days:await this.store.gallery()});
       if(path==="/api/stats"&&method==="GET")return json(await this.store.stats(utcDay()));
@@ -142,6 +145,14 @@ export class LoungeRoom {
           return json({ok:true});
         }
         return json({error:"Not found"},404);
+      }
+      if(path==="/api/session/device"){
+        if(!secret||secret.length<32)return json({error:"Session configuration missing"},503);
+        if(method!=="POST")return json({error:"Method not allowed"},405);
+        if(!originOK(req))return json({error:"Invalid origin"},403);
+        if(!this.rate.allow("device:"+clientIP(req),40,60000))return json({error:"Try again later"},429);
+        try{const result=await this.device.handle(readSession(cookie(req),secret),await body(req));return json(result.data,200,result.guest?{"Set-Cookie":sessionCookie(signSession(result.guest.id,secret),url.protocol==="https:")}:{});}
+        catch(e){if(e instanceof SocialError)return json({error:e.message},e.status);throw e;}
       }
       if(path==="/api/social"||path==="/api/social/messages"){
         if(!secret||secret.length<32)return json({error:"Session configuration missing"},503);
