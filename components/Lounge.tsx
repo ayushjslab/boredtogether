@@ -254,9 +254,9 @@ export function Lounge() {
      {reply&&<div className="reply-preview">Replying to {room?.messages.find(m=>m.id===reply)?.author.name || "an earlier message"} <button type="button" aria-label="Cancel reply" onClick={()=>setReply(null)}>×</button></div>}
      <div className="compose"><input id="chat-message" inputMode="text" enterKeyHint="send" autoComplete="off" aria-label="Chat message" placeholder="Write a message…" maxLength={500} value={draft} onChange={e=>typing(e.target.value)}/>
       <button className="primary" onPointerDown={e=>{if(document.activeElement===document.getElementById("chat-message"))e.preventDefault();}} disabled={!draft.trim()||!connected||sending}>{sending?"Sending…":"Send"}</button></div>
-     <select aria-label="Mention a guest" value="" onChange={e=>typing(draft+"@"+e.target.value+" ")}>
+     {room?.people.some(p=>p.id!==guest.id&&!blocked.includes(p.id))&&<select aria-label="Mention a guest" value="" onChange={e=>typing(draft+"@"+e.target.value+" ")}>
       <option value="" disabled>Mention someone</option>{room?.people.filter(p=>p.id!==guest.id&&!blocked.includes(p.id)).map(p=><option key={p.id} value={p.name}>{p.name}</option>)}
-     </select>
+     </select>}
     </form>
     </>}
    </section>

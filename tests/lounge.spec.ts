@@ -265,3 +265,36 @@ test("Android keyboard viewport keeps chat composer at visible bottom",async({br
   await expect(page.locator(".lounge-shell")).toHaveAttribute("data-keyboard","closed");await expect(page.getByRole("navigation",{name:"Room navigation"})).toBeVisible();
  }finally{await context.close();}
 });
+
+test("embedded Android browser restores chat after stale keyboard viewport and keeps the composer reachable",async({browser})=>{
+ const context=await browser.newContext({viewport:{width:390,height:740},hasTouch:true,isMobile:true});const page=await context.newPage();
+ try{
+  await page.goto("/lounge");await page.getByLabel("I am 18 or older.").check();await page.getByLabel(/I accept the/).check();await page.getByRole("dialog").getByRole("button",{name:"Enter the lounge"}).click();await expect(page.getByText("Live",{exact:true})).toBeVisible();
+  const input=page.getByRole("textbox",{name:"Chat message"});
+  const check=()=>page.evaluate(()=>{
+   const rect=document.querySelector<HTMLInputElement>("#chat-message")!.getBoundingClientRect();
+   const history=document.querySelector(".message-scroll")!.getBoundingClientRect();
+   const hit=document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);
+   return {history:history.height,visible:rect.top>=0&&rect.bottom<=window.innerHeight&&hit?.id==="chat-message",bottom:rect.bottom,layout:window.innerHeight};
+  });
+  await expect.poll(async()=>{const r=await check();return r.visible&&r.history>=95;}).toBe(true);
+  // A mobile in-app browser can keep reporting the keyboard's previous visual
+  // size/offset even after the actual layout viewport has recovered.
+  await input.focus();await input.fill("Draft survives the keyboard");
+  await page.evaluate(()=>{const vv=window.visualViewport!;Object.defineProperty(vv,"height",{configurable:true,get:()=>481});Object.defineProperty(vv,"offsetTop",{configurable:true,get:()=>156});vv.dispatchEvent(new Event("resize"));});
+  await expect(page.locator(".lounge-shell")).toHaveAttribute("data-keyboard","open");
+  await input.blur();
+  await expect(page.locator(".lounge-shell")).toHaveAttribute("data-keyboard","closed");
+  await expect.poll(async()=>{const r=await check();return r.visible&&r.history>=95&&r.bottom>r.layout-100;}).toBe(true);
+  await expect(input).toHaveValue("Draft survives the keyboard");
+  await page.evaluate(()=>{const vv=window.visualViewport!;Reflect.deleteProperty(vv,"height");Reflect.deleteProperty(vv,"offsetTop");vv.dispatchEvent(new Event("resize"));});
+  // Real short embedded viewport (browser chrome consumes extra space).
+  for(const size of [{width:390,height:481},{width:320,height:570}]){
+   await page.setViewportSize(size);
+   await expect.poll(async()=>{const r=await check();return r.visible&&r.history>=95;}).toBe(true);
+  }
+  await input.press("Enter");await expect(page.getByText("Draft survives the keyboard",{exact:true})).toBeVisible();
+  await page.getByRole("tab",{name:"Friends"}).click();await expect(page.getByRole("heading",{name:"Friends",exact:true})).toBeVisible();await expect(page.getByText(/Private encryption ready/)).toBeVisible();
+  await page.getByRole("tab",{name:"Public chat"}).click();await expect.poll(async()=>{const r=await check();return r.visible&&r.history>=95;}).toBe(true);
+ }finally{await context.close();}
+});
