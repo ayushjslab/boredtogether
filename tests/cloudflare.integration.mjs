@@ -11,8 +11,8 @@ const makeRuntime=()=>new Miniflare({...convertV4MiniflareOptions({name:"boredto
 let mf=makeRuntime();
 const sockets=[];
 const wait=async(fn)=>{const end=Date.now()+8000;while(Date.now()<end){const value=fn();if(value)return value;await new Promise(r=>setTimeout(r,40));}throw Error("Timed out awaiting state");};
-async function guest(cookie){
- const resp=await mf.dispatchFetch(origin+"/api/session",{method:"POST",headers:{Origin:origin,"Content-Type":"application/json",...(cookie?{Cookie:cookie}:{})},body:JSON.stringify({age:true,rules:true})});
+async function guest(cookie,name){
+ const resp=await mf.dispatchFetch(origin+"/api/session",{method:"POST",headers:{Origin:origin,"Content-Type":"application/json",...(cookie?{Cookie:cookie}:{})},body:JSON.stringify({age:true,rules:true,name})});
  const body=await resp.json();assert.equal(resp.status,200,JSON.stringify(body));
  const session=resp.headers.get("set-cookie").split(";")[0];
  const upgrade=await mf.dispatchFetch(origin+"/ws",{headers:{Origin:origin,Cookie:session,Upgrade:"websocket"}});
@@ -29,8 +29,13 @@ try{
   await mf.ready;
   const health=await mf.dispatchFetch(origin+"/health");assert.equal(health.status,200);
   const denied=await mf.dispatchFetch(origin+"/ws",{headers:{Origin:origin,Upgrade:"websocket"}});assert.equal(denied.status,403);
-  const a=await guest(),b=await guest();
+  const a=await guest(undefined,"Alex"),b=await guest(undefined,"alex");
   await wait(()=>a.state?.people.length===2&&b.state?.people.length===2);
+  assert.equal(a.state.people.find(p=>p.id===a.id).name,"Alex");
+  assert.equal(a.state.people.find(p=>p.id===b.id).name,"alex 2");
+  assert.equal((await emit(b,"avatar:update",{name:"ALEX",avatar:"mint",mood:""})).error,"That nickname is already in use. Try another.");
+  assert.equal((await emit(b,"avatar:update",{name:"Sam",avatar:"mint",mood:""})).ok,true);
+  await wait(()=>a.state.people.some(p=>p.id===b.id&&p.name==="Sam"));
   const status=await (await mf.dispatchFetch(origin+"/api/status")).json();
   assert.deepEqual(status,{online:2,capacity:2,full:true,canJoin:false});
   const full=await mf.dispatchFetch(origin+"/api/session",{method:"POST",headers:{Origin:origin,"Content-Type":"application/json"},body:JSON.stringify({age:true,rules:true})});

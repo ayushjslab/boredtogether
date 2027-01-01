@@ -1,8 +1,11 @@
 import { z } from "zod";
 import { countryCodes } from "./countries";
 import { avatars, moods, objects, reactions } from "./protocol";
+import {NICKNAME_MAX,nicknamePattern,reservedNickname,tidyNickname} from "./nicknames";
 export const idSchema = z.string().uuid();
-export const profileSchema = z.object({ name: z.string().trim().min(2).max(20).regex(/^[\p{L}\p{N} _-]+$/u), avatar: z.enum(avatars), mood: z.union([z.literal(""), z.enum(moods)]), country:z.string().refine(s=>s==="" || (countryCodes as readonly string[]).includes(s)).optional() });
+export const nicknameSchema = z.string().trim().min(2).max(NICKNAME_MAX).regex(nicknamePattern).refine(s=>!reservedNickname(s)).transform(tidyNickname).refine(s=>s.length>=2);
+export const sessionSchema = z.object({age:z.literal(true),rules:z.literal(true),name:z.union([z.literal(""),nicknameSchema]).optional()});
+export const profileSchema = z.object({ name: nicknameSchema, avatar: z.enum(avatars), mood: z.union([z.literal(""), z.enum(moods)]), country:z.string().refine(s=>s==="" || (countryCodes as readonly string[]).includes(s)).optional() });
 export const placementSchema = z.object({ x: z.number().int().min(0).max(9), y: z.number().int().min(0).max(5), type: z.enum(objects) });
 export const messageSchema = z.object({ text: z.string().trim().min(1).max(500).refine(s => !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(s)), replyTo: idSchema.optional() });
 export const moveSchema = z.object({ x: z.number().finite().min(0.04).max(0.96), y: z.number().finite().min(0.48).max(0.92), seat: z.number().int().min(0).max(5).nullable().optional() });

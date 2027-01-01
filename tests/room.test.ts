@@ -15,16 +15,21 @@ test("live room synchronizes independent guests and enforces actions",{timeout:1
   await wait(()=>logs.includes("Bored Together listening"),45000);
   const status=await fetch(base+"/api/status").then(r=>r.json()) as {online:number};
   assert.equal(status.online,0);
-  const create=async()=>{
-   const r=await fetch(base+"/api/session",{method:"POST",headers:{"Content-Type":"application/json",Origin:base},body:JSON.stringify({age:true,rules:true})});
+  const create=async(name?:string)=>{
+   const r=await fetch(base+"/api/session",{method:"POST",headers:{"Content-Type":"application/json",Origin:base},body:JSON.stringify({age:true,rules:true,name})});
    assert.equal(r.status,200);const cookie=r.headers.get("set-cookie")!.split(";")[0];
    const guest=(await r.json() as {guest:{id:string}}).guest;
    const s=io(base,{transports:["websocket"],extraHeaders:{Cookie:cookie,Origin:base},forceNew:true,reconnection:false});
    sockets.push(s);let state:any=null;s.on("room:state",v=>state=v);
    await wait(()=>s.connected&&!!state);return {s,guest,get state(){return state;}};
   };
-  const a=await create(), b=await create();
+  const a=await create("Alex"), b=await create("alex");
   await wait(()=>a.state.people.length===2);
+  assert.equal(a.state.people.find((p:any)=>p.id===a.guest.id).name,"Alex");
+  assert.equal(a.state.people.find((p:any)=>p.id===b.guest.id).name,"alex 2");
+  assert.equal((await emit(b.s,"avatar:update",{name:"ALEX",avatar:"peach",mood:""})).error,"That nickname is already in use. Try another.");
+  assert.equal((await emit(b.s,"avatar:update",{name:"Sam",avatar:"peach",mood:""})).ok,true);
+  await wait(()=>a.state.people.some((p:any)=>p.id===b.guest.id&&p.name==="Sam"));
   assert.equal((await emit(a.s,"chat:send",{text:"Hello from the café"})).ok,true);
   await wait(()=>b.state.messages.some((m:any)=>m.text==="Hello from the café"));
   const msg=b.state.messages.at(-1);

@@ -1,7 +1,9 @@
-import { randomInt, randomUUID, createHash, timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { avatars, utcDay, roomCapacity, ROOM_FULL, type Guest, type ClientEvents, type ServerEvents, type Ack } from "../lib/protocol";
-import { idSchema } from "../lib/validation";
+import { utcDay, roomCapacity, ROOM_FULL, type Guest, type ClientEvents, type ServerEvents, type Ack } from "../lib/protocol";
+import { idSchema, sessionSchema } from "../lib/validation";
+import { NICKNAME_ERROR } from "../lib/nicknames";
+import { newGuest } from "../server/guest";
 import { worldSvg } from "../lib/world-art";
 import { readSession, signSession, sessionCookie } from "../server/session";
 import { createRoom, type RoomPeer } from "../server/room";
@@ -145,13 +147,13 @@ export class LoungeRoom {
         if(path==="/api/session"&&method==="POST"){
           if(!originOK(req))return json({error:"Invalid origin"},403);
           if(!this.rate.allow("session:"+clientIP(req),20,60000))return json({error:"Try again later"},429);
-          if(!z.object({age:z.literal(true),rules:z.literal(true)}).safeParse(await body(req)).success)return json({error:"Confirm your age and the rules"},400);
+          const parsed=sessionSchema.safeParse(await body(req));
+          if(!parsed.success)return json({error:parsed.error.issues.some(i=>i.path[0]==="name")?NICKNAME_ERROR:"Confirm your age and the rules"},400);
           let guest=id?await this.store.guest(id):null;
           if(guest&&await this.store.banned(guest.id))return json({error:"This guest is temporarily suspended"},403);
           if(!room.available(guest?.id))return json({error:ROOM_FULL},503);
           if(!guest){
-            const names=["Moss","Pebble","Cedar","Cloud","Maple","Dusk","Fern","Puddle"];
-            guest={id:randomUUID(),name:names[randomInt(names.length)]+" "+randomInt(100,1000),avatar:avatars[randomInt(avatars.length)],mood:""};
+            guest=newGuest(parsed.data.name,room.nicknameFor);
             await this.store.saveGuest(guest);
           }
           return json({guest},200,{"Set-Cookie":sessionCookie(signSession(guest.id,secret),url.protocol==="https:")});

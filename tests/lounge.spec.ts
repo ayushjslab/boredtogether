@@ -207,3 +207,30 @@ test("quiet-room companion stays local and doesn't interrupt real chat",async({b
   expect(await a.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
  }finally{await mobile.close();await desktop.close();}
 });
+
+
+test("guests can pick a nickname at entry and duplicate active names are distinguished",async({browser})=>{
+ const aContext=await browser.newContext({viewport:{width:1440,height:900}});
+ const bContext=await browser.newContext({viewport:{width:320,height:640},hasTouch:true,isMobile:true});
+ const a=await aContext.newPage(),b=await bContext.newPage();
+ try {
+  for(const p of [a,b]){
+   await p.goto("/lounge");
+   await p.getByRole("textbox",{name:"Display name (optional)"}).fill("Alex");
+   await p.getByLabel("I am 18 or older.").check();
+   await p.getByLabel(/I accept the/).check();
+   await p.getByRole("dialog").getByRole("button",{name:"Enter the lounge"}).click();
+   await expect(p.getByText("Live",{exact:true})).toBeVisible();
+  }
+  await expect(a.getByText("2 / 40 here")).toBeVisible();
+  await b.getByRole("button",{name:"Your guest"}).click();
+  await expect(b.getByRole("textbox",{name:"Nickname"})).toHaveValue("Alex 2");
+  await b.getByRole("textbox",{name:"Nickname"}).fill("Taylor");
+  await b.getByRole("button",{name:"Save guest"}).click();
+  await expect(b.getByRole("dialog")).toHaveCount(0);
+  await b.reload();await expect(b.getByText("Live",{exact:true})).toBeVisible();
+  await b.getByRole("button",{name:"Your guest"}).click();
+  await expect(b.getByRole("textbox",{name:"Nickname"})).toHaveValue("Taylor");
+  expect(await b.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+ }finally{await aContext.close();await bContext.close();}
+});

@@ -1,12 +1,14 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { randomInt, randomUUID, randomBytes, timingSafeEqual, createHash } from "node:crypto";
+import { randomBytes, timingSafeEqual, createHash } from "node:crypto";
 import next from "next";
 import nextEnv from "@next/env";
 const { loadEnvConfig } = nextEnv;
 import { Server } from "socket.io";
 import { z } from "zod";
-import { avatars, utcDay, roomCapacity, ROOM_FULL, type Guest, type ClientEvents, type ServerEvents } from "../lib/protocol";
-import { idSchema } from "../lib/validation";
+import { utcDay, roomCapacity, ROOM_FULL, type Guest, type ClientEvents, type ServerEvents } from "../lib/protocol";
+import { idSchema, sessionSchema } from "../lib/validation";
+import { NICKNAME_ERROR } from "../lib/nicknames";
+import { newGuest } from "./guest";
 import { worldSvg } from "../lib/world-art";
 import { readSession, signSession, cookieToken, sessionCookie } from "./session";
 import { MemoryStore, PgStore, type Store } from "./store";
@@ -79,15 +81,14 @@ const http = createServer(async (req,res) => {
     if (url.pathname === "/api/session" && req.method === "POST") {
       if (!validOrigin(req)) return json(res,403,{error:"Invalid origin"});
       if (!rate.allow("session:"+ip(req),20,60000)) return json(res,429,{error:"Please try again later"});
-      const parsed = z.object({ age:z.literal(true), rules:z.literal(true) }).safeParse(await body(req));
-      if (!parsed.success) return json(res,400,{error:"Confirm your age and the rules"});
+      const parsed = sessionSchema.safeParse(await body(req));
+      if (!parsed.success) return json(res,400,{error:parsed.error.issues.some(i=>i.path[0]==="name")?NICKNAME_ERROR:"Confirm your age and the rules"});
       const existingId = readSession(cookieToken(req),secret);
       let guest = existingId ? await store.guest(existingId) : null;
       if (guest && await store.banned(guest.id)) return json(res,403,{error:"This guest is temporarily suspended"});
       if (!room.available(guest?.id)) return json(res,503,{error:ROOM_FULL});
       if (!guest) {
-        const names = ["Moss","Pebble","Cedar","Cloud","Maple","Dusk","Fern","Puddle"];
-        guest = { id:randomUUID(), name:names[randomInt(names.length)] + " " + randomInt(100,1000), avatar:avatars[randomInt(avatars.length)], mood:"" };
+        guest = newGuest(parsed.data.name,room.nicknameFor);
         await store.saveGuest(guest);
       }
       res.setHeader("Set-Cookie",sessionCookie(signSession(guest.id,secret),production));

@@ -352,3 +352,9 @@ input:not([type=checkbox]),select,textarea{border:1px solid #cfc1b2;border-radiu
 .companion-form{flex:none}
 @media(max-width:820px){.chat-starters button{min-height:44px}.companion-line p{font-size:15px}}
 @media(max-width:820px) and (max-height:460px){.chat-starters{display:none}.companion-title h2{font-size:20px}.companion-title small{font-size:11px}.companion-return{min-height:34px}.companion-title svg{width:26px;height:26px}}
+
+.entry-name{display:flex;flex-wrap:wrap;align-items:baseline;gap:5px;margin-top:16px;font-size:14px;font-weight:700}
+.entry-name span{font-weight:400;color:var(--muted);font-size:12px}
+.entry-name input{flex-basis:100%;width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--surface);font-size:16px;outline-offset:2px}
+.entry-name input[aria-invalid=true]{border-color:#a03b35}
+.consent-dialog .entry-name-hint{font-size:12px;line-height:1.45;margin-top:5px}
