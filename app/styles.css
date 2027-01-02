@@ -616,3 +616,5 @@ input:not([type=checkbox]),select,textarea{border:1px solid #cfc1b2;border-radiu
 .feedback-meta small:last-child{white-space:nowrap}
 .feedback-dialog .primary{margin-top:4px}
 @media(max-width:400px){.feedback-trigger{font-size:11px;padding-inline:2px}.feedback-dialog{padding:18px}.feedback-dialog .dialog-head h2{font-size:24px}}
+.more-games{display:block;width:100%;min-height:40px;background:transparent;border:0;color:var(--muted);font-size:13px;text-decoration:underline;text-underline-offset:3px;margin-top:8px;cursor:pointer}
+.more-games:hover,.more-games:focus-visible{color:var(--ink)}

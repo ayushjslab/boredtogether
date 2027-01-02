@@ -5,5 +5,5 @@ export function Header() {
  <nav aria-label="Main navigation"><Link href="/gallery">World gallery</Link><Link href="/guidelines">Guidelines</Link></nav></header>;
 }
 export function Footer() {
- return <footer className="site-footer"><span>Made for the in-between moments.</span><div><Link href="/privacy">Privacy</Link><Link href="/guidelines">Community rules</Link></div></footer>;
+ return <footer className="site-footer"><div><Link href="/privacy">Privacy</Link><Link href="/guidelines">Community rules</Link></div></footer>;
 }

@@ -191,7 +191,7 @@ export function Lounge() {
      <button role="tab" aria-selected={tab==="guestbook"} onClick={()=>setTab("guestbook")}>Guestbook</button>
     </div>
     {tab==="activity" ? <section className="activity-panel" id="room-activities">
-     <div className="bored-row"><div><span className="pulse-kicker">Room activity</span><h2>I'm bored</h2>
+     <div className="bored-row"><div><h2>I'm bored</h2>
       <p>{room?.people.length===1?"Play solo, or invite someone.":(room?.bored.votes || 0)+" / "+(room?.bored.required || 2)+" votes to start something."}</p>
       <progress value={room?.bored.votes || 0} max={room?.bored.required || 2} aria-label="Votes to start a game"/></div>
       <button className="primary" disabled={!connected||!room||!!room.activity||now<(room.bored.cooldownUntil || 0)||room.people.length<2} onClick={()=>action(a=>socket.current!.emit("bored:toggle",a))}>{room?.bored.voted?"Withdraw vote":"I'm bored"}</button></div>
@@ -207,22 +207,21 @@ export function Lounge() {
         onClick={()=>action(a=>socket.current!.emit("activity:action",{option:i,activityId:room.activity!.id},a))}>{room.activity?.type==="mystery-button"&&<span className="mystery-symbol" aria-hidden>?</span>}<span>{o}</span>{room.activity?.votesVisible&&<small>{room.activity.type==="great-divide"?`${Math.round((room.activity.counts[i]??0)/Math.max(1,room.activity.counts.reduce((a,b)=>a+b,0))*100)}%`:`${room.activity.counts[i]} vote${room.activity.counts[i]===1?"":"s"}`}</small>}{room.activity?.type==="great-divide"&&room.activity.votesVisible&&<progress aria-label={o+" votes"} value={room.activity.counts[i]} max={Math.max(1,room.activity.counts.reduce((a,b)=>a+b,0))}/>}</button>)}</div>}
       {room.activity.result&&room.activity.type==="great-divide"&&<div className="divide-result">{room.activity.options.map((o,i)=><div key={o}><div className="world-meta"><strong>{o}</strong><span>{room.activity!.counts[i]} votes · {Math.round(room.activity!.counts[i]/Math.max(1,room.activity!.counts.reduce((a,b)=>a+b,0))*100)}%</span></div><progress className="world-progress" value={room.activity!.counts[i]} max={Math.max(1,room.activity!.counts.reduce((a,b)=>a+b,0))}/></div>)}</div>}
       {room.activity.result&&room.activity.type==="collective-world"&&<WorldGrid seed={room.activity.id} placements={room.activity.placements||[]} readOnly/>}
-      <small>Participation is optional.</small>
      </div> : <GameShelf room={room} now={now} connected={connected} onChoose={chooseGame}/>}
      {room?.nextEvent&&<p className="muted">Next scheduled event · {new Date(room.nextEvent).toLocaleString()}</p>}
      {room?.people.length===1&&!room.activity&&<div className="cold-start"><button className="secondary" onClick={invite}>Invite a friend</button><button className="secondary" onClick={()=>setTab("world")}>Build today's world</button><button className="secondary" onClick={()=>setTab("guestbook")}>Leave a note</button></div>}
-    </section> : tab==="guestbook" ? <section className="activity-panel"><div className="eyebrow">For future visitors</div><h2>Guestbook</h2>
+    </section> : tab==="guestbook" ? <section className="activity-panel"><h2>Guestbook</h2>
       {room?.notes.length ? room.notes.map(n=><p className="clue" key={n.id}>{n.text}</p>) : <p>No approved notes yet.</p>}
       <form className="compose" onSubmit={e=>{e.preventDefault();action(a=>socket.current!.emit("note:submit",note,r=>{if(r.ok){setNote(current=>current===note?"":current);flash("Sent for moderator review");}a(r);}));}}>
        <input placeholder="Leave a short note…" aria-label="Guestbook note" maxLength={240} value={note} onChange={e=>setNote(e.target.value)}/>
        <button className="secondary" disabled={note.trim().length<5}>Submit</button>
       </form><small>Notes appear after review and remain for up to seven days.</small>
-    </section> : tab==="topics" ? <section className="activity-panel"><div className="eyebrow">Conversation starters</div><h2>Topic wall</h2>
+    </section> : tab==="topics" ? <section className="activity-panel"><h2>Topic wall</h2>
       <div className="topic-list">{room?.topics.map(t=><button key={t.id} className={t.voted?"selected":""} onClick={()=>action(a=>socket.current!.emit("topic:vote",t.id,a))}><span>{t.text}</span><b>↑ {t.votes}</b></button>)}</div>
       <form className="compose" onSubmit={e=>{e.preventDefault();action(a=>socket.current!.emit("topic:submit",topic,r=>{if(r.ok)setTopic(current=>current===topic?"":current);a(r);}));}}>
        <input placeholder="Suggest a topic…" aria-label="Suggest a topic" maxLength={120} value={topic} onChange={e=>setTopic(e.target.value)}/><button className="secondary" disabled={topic.trim().length<5}>Post</button>
       </form><small>Topics are public and expire after two hours.</small>
-    </section> : <section className="activity-panel"><div className="eyebrow">UTC daily creation</div><h2>Build today's world</h2>
+    </section> : <section className="activity-panel"><h2>Build today's world</h2>
       <p>Add one piece to the shared world each day. It resets at midnight UTC.</p>{room&&<WorldGrid key={room.world.date} seed={room.world.date} placements={room.world.placements} remaining={room.world.contributed?0:1} daily disabled={!connected} onPlace={(p,ack)=>placePiece(p,ack)}/>}
     </section>}
    </section>
