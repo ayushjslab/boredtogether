@@ -238,9 +238,9 @@ export function Lounge() {
     </div>
     {unread>0&&<button className="unread" onClick={()=>{if(scroll.current)scroll.current.scrollTop=scroll.current.scrollHeight;setUnread(0);}}>{unread} new message{unread===1?"":"s"} ↓</button>}
     <div className="typing">{connected && typists.length>0 && (typists.length>2 ? "Several guests are typing…" : typists.join(" and ")+(typists.length===1?" is":" are")+" typing…")}</div>
-    <form className="chat-form" onSubmit={e=>{e.preventDefault();send();}}>
+    <form className="chat-form" onSubmit={e=>{e.preventDefault();if(!switching&&room?.channel===channel)send();}}>
      {reply&&<div className="reply-preview">Replying to {visibleMessages.find(m=>m.id===reply)?.author.name || "an earlier message"} <button type="button" aria-label="Cancel reply" onClick={()=>setReply(null)}>×</button></div>}
-     <div className="compose"><MentionInput key={channel} value={draft} disabled={switching} people={room?.channel===channel?(room.mentionable??[]).filter(p=>p.id!==guest.id):[]} onChange={typing} onMention={markMention}/>
+     <div className="compose"><MentionInput key={channel} value={draft} disabled={switching||room?.channel!==channel} people={room?.channel===channel?(room.mentionable??[]).filter(p=>p.id!==guest.id):[]} onChange={typing} onMention={markMention}/>
       <button className="primary" onPointerDown={e=>{if(document.activeElement===document.getElementById("chat-message"))e.preventDefault();}} disabled={!draft.trim()||!connected||sending||switching||room?.channel!==channel}>{sending?"Sending…":"Send"}</button></div>
     </form>
     </>}

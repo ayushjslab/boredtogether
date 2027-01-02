@@ -384,9 +384,10 @@ test("mentions and the opt-in 18+ channel work without mixing drafts or historie
 });
 
 test("two guests play chess across desktop and mobile while the chat stays available",async({browser})=>{
- const desktop=await browser.newContext({viewport:{width:1440,height:900}});
- const mobile=await browser.newContext({viewport:{width:320,height:640},isMobile:true,hasTouch:true});
- const spectator=await browser.newContext({viewport:{width:1024,height:768}});
+ // Separate simulated client IPs avoid exhausting the production per-IP join limit across the suite.
+ const desktop=await browser.newContext({viewport:{width:1440,height:900},extraHTTPHeaders:{"x-forwarded-for":"192.0.2.10"}});
+ const mobile=await browser.newContext({viewport:{width:320,height:640},isMobile:true,hasTouch:true,extraHTTPHeaders:{"x-forwarded-for":"192.0.2.11"}});
+ const spectator=await browser.newContext({viewport:{width:1024,height:768},extraHTTPHeaders:{"x-forwarded-for":"192.0.2.12"}});
  const a=await desktop.newPage(),b=await mobile.newPage(),c=await spectator.newPage();
  try{
   for(const page of [a,b,c]){
