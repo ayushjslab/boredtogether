@@ -371,6 +371,10 @@ test("mentions and the opt-in 18+ channel work without mixing drafts or historie
 
   await b.getByRole("tab",{name:"General"}).click();
   await inputB.focus();await inputB.fill("@Ali");
+  // Alice is still in 18+ chat and must not be suggested across channels.
+  await expect(b.getByRole("option",{name:"Alice"})).toHaveCount(0);
+  await a.getByRole("tab",{name:"General"}).click();
+  await expect(a.getByRole("region",{name:"General chat"})).toBeVisible();
   await pageResizeAndCheck();
   async function pageResizeAndCheck(){
    await b.setViewportSize({width:320,height:380});
