@@ -48,6 +48,9 @@ export function Lounge() {
  const flash=useCallback((s:string)=>{setNotice(s); if(noticeTimer.current) clearTimeout(noticeTimer.current); noticeTimer.current=setTimeout(()=>setNotice(""),3500);},[]);
  const { draft, reply, setReply, sending, send, typing, markMention } = useChatComposer(socket, flash,channel);
  const connected = status === "Connected";
+ // During a deployment Cloudflare may briefly keep the previous room server alive.
+ // Its snapshots have no channel field; that server only supports the general chat.
+ const roomChannel=room?(room.channel??"general"):null;
  useEffect(()=>{
   if(!profileOpen)return;
   const dialog=profileDialog.current;
@@ -96,19 +99,20 @@ export function Lounge() {
   return ()=>{clearInterval(beat);window.removeEventListener("online",online);document.removeEventListener("visibilitychange",resume);socket.current=null;s.disconnect();};
  },[guest?.id,flash,socialChanged]);
  useEffect(()=>{
-  if(room?.channel!==channel)return;
+  if(!room||roomChannel!==channel)return;
   const id=room.messages.at(-1)?.id || "";
   if(id && id!==lastMessage.current) {
    if(nearBottom.current && scroll.current?.clientHeight) { scroll.current.scrollTop=scroll.current.scrollHeight; }
    else if(lastMessage.current) {const previous=room?.messages.findIndex(m=>m.id===lastMessage.current)??-1;if(previous>=0)setUnread(n=>Math.min(999,n+(room!.messages.length-previous-1)));}
   }
   lastMessage.current=id;
- },[room?.messages,room?.channel,channel]);
+ },[room?.messages,roomChannel,channel]);
  function action(fn:(ack:Ack)=>void) {
   if(!socket.current?.connected) {flash("Reconnect to continue");return;}
   fn(r=>{if(!r.ok)flash(r.error || "Action failed");});
  }
  function switchChannel(next:ChatChannel,confirmed=false){
+  if(next==="adult"&&room&&!room.channel){flash("18+ chat is updating. Please try again in a moment.");return;}
   if(next==="adult"&&!adultApproved&&!confirmed){setAdultOpen(true);return;}
   if(next===channel){setChatTab("public");setAdultOpen(false);return;}
   const s=socket.current;if(!s?.connected||switching){flash("Reconnect to switch chats");return;}
@@ -134,8 +138,8 @@ export function Lounge() {
  }
  const me=room?.people.find(p=>p.id===guest?.id);
  const blocked=room?.blocked ?? [];
- const visibleMessages=room?.channel===channel?room.messages:[];
- const quiet=connected && room?.channel===channel && (!visibleMessages.length || now-(visibleMessages.at(-1)?.created ?? 0)>60000);
+ const visibleMessages=room&&roomChannel===channel?room.messages:[];
+ const quiet=connected && roomChannel===channel && (!visibleMessages.length || now-(visibleMessages.at(-1)?.created ?? 0)>60000);
  function suggestTopic() {
   if(draft.trim() || !connected)return;
   const prompt=chooseUnused(icebreakers,usedIcebreakers.current);
@@ -143,7 +147,7 @@ export function Lounge() {
   usedIcebreakers.current.add(prompt);typing(prompt);
   document.getElementById("chat-message")?.focus();
  }
- const typists = room?.channel===channel ? room.people.filter(p => p.id !== guest?.id && !blocked.includes(p.id) && p.typing).map(p => p.name) : [];
+ const typists = room&&roomChannel===channel ? room.people.filter(p => p.id !== guest?.id && !blocked.includes(p.id) && p.typing).map(p => p.name) : [];
  async function addFriend(id:string){try{const existing=social.list.find(f=>f.contact.id===id);if(existing){openFriends(existing.contact);return;}await socialRequest({action:"request",target:id});await social.refresh();socialChanged();flash("Friend request sent");}catch(e){flash(e instanceof Error?e.message:"Could not add friend");}}
  function changeBlock(id:string,unblock=false) {
   action(a=>socket.current!.emit(unblock?"user:unblock":"user:block",id,r=>{
@@ -210,7 +214,7 @@ export function Lounge() {
     </div>}
     {mentionAlert?.channel===channel&&<button className="mention-alert" onClick={()=>{const el=document.getElementById("chat-"+mentionAlert.messageId);if(el){el.scrollIntoView({block:"nearest"});setMentionAlert(null);}}}>@ {mentionAlert.from} mentioned you{mentionAlert.count>1?` · ${mentionAlert.count} mentions`:""} ↓</button>}
     <div className="message-scroll" role="log" aria-label="Chat history" aria-relevant="additions" ref={scroll} onScroll={()=>{const el=scroll.current;if(!el)return;nearBottom.current=el.scrollHeight-el.scrollTop-el.clientHeight<45;if(nearBottom.current)setUnread(0);}}>
-     {connected&&room?.channel===channel&&!visibleMessages.length&&<div className="chat-empty"><PixelAvatar avatar="lilac" size={42}/><strong>{room?.people.length===1?"You have the café to yourself.":"The chat is quiet."}</strong><span>Say hello, or invite someone to hang out.</span><button className="secondary" onClick={invite}>Invite a friend</button></div>}
+     {connected&&roomChannel===channel&&!visibleMessages.length&&<div className="chat-empty"><PixelAvatar avatar="lilac" size={42}/><strong>{room?.people.length===1?"You have the café to yourself.":"The chat is quiet."}</strong><span>Say hello, or invite someone to hang out.</span><button className="secondary" onClick={invite}>Invite a friend</button></div>}
      {visibleMessages.map((m,index)=>{
       const previous=visibleMessages[index-1],own=m.author.id===guest.id;
       const date=new Date(m.created),day=date.toDateString(),newDay=!previous||new Date(previous.created).toDateString()!==day;
@@ -238,10 +242,10 @@ export function Lounge() {
     </div>
     {unread>0&&<button className="unread" onClick={()=>{if(scroll.current)scroll.current.scrollTop=scroll.current.scrollHeight;setUnread(0);}}>{unread} new message{unread===1?"":"s"} ↓</button>}
     <div className="typing">{connected && typists.length>0 && (typists.length>2 ? "Several guests are typing…" : typists.join(" and ")+(typists.length===1?" is":" are")+" typing…")}</div>
-    <form className="chat-form" onSubmit={e=>{e.preventDefault();if(!switching&&room?.channel===channel)send();}}>
+    <form className="chat-form" onSubmit={e=>{e.preventDefault();if(!switching&&roomChannel===channel)send();}}>
      {reply&&<div className="reply-preview">Replying to {visibleMessages.find(m=>m.id===reply)?.author.name || "an earlier message"} <button type="button" aria-label="Cancel reply" onClick={()=>setReply(null)}>×</button></div>}
-     <div className="compose"><MentionInput key={channel} value={draft} disabled={switching||room?.channel!==channel} people={room?.channel===channel?(room.mentionable??[]).filter(p=>p.id!==guest.id):[]} onChange={typing} onMention={markMention}/>
-      <button className="primary" onPointerDown={e=>{if(document.activeElement===document.getElementById("chat-message"))e.preventDefault();}} disabled={!draft.trim()||!connected||sending||switching||room?.channel!==channel}>{sending?"Sending…":"Send"}</button></div>
+     <div className="compose"><MentionInput key={channel} value={draft} disabled={switching||roomChannel!==channel} people={room&&roomChannel===channel?(room.mentionable??[]).filter(p=>p.id!==guest.id):[]} onChange={typing} onMention={markMention}/>
+      <button className="primary" onPointerDown={e=>{if(document.activeElement===document.getElementById("chat-message"))e.preventDefault();}} disabled={!draft.trim()||!connected||sending||switching||roomChannel!==channel}>{sending?"Sending…":"Send"}</button></div>
     </form>
     </>}
    </section>

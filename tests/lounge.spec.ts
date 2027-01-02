@@ -72,6 +72,36 @@ test("a delayed chat confirmation preserves a new draft and prevents duplicate s
   await expect(page.getByText("First draft",{exact:true})).toHaveCount(1);
 });
 
+test("general chat stays usable while an older room server is updating", async ({page}) => {
+  let legacySnapshots=0;
+  await page.routeWebSocket(/\/socket\.io\//, socket => {
+    const server=socket.connectToServer();
+    server.onMessage(frame => {
+      if(typeof frame==="string"&&frame.startsWith('42["room:state",')){
+        const packet=JSON.parse(frame.slice(2));
+        delete packet[1].channel;
+        delete packet[1].mentionable;
+        legacySnapshots++;
+        socket.send("42"+JSON.stringify(packet));
+      }else socket.send(frame);
+    });
+  });
+  await page.goto("/lounge");
+  await page.getByLabel("I am 18 or older.").check();
+  await page.getByLabel(/I accept the/).check();
+  await page.getByRole("dialog").getByRole("button",{name:"Enter the lounge"}).click();
+  await expect(page.getByText("Live",{exact:true})).toBeVisible();
+  expect(legacySnapshots).toBeGreaterThan(0);
+  const input=page.getByRole("combobox",{name:"Chat message"});
+  await expect(input).toBeEnabled();
+  await input.fill("General stays available");
+  await input.press("Enter");
+  await expect(page.getByText("General stays available",{exact:true})).toBeVisible();
+  await page.getByRole("tab",{name:"18+ chat"}).click();
+  await expect(page.getByText("18+ chat is updating. Please try again in a moment.")).toBeVisible();
+  await expect(page.getByRole("dialog",{name:"18+ chat"})).toHaveCount(0);
+});
+
 test("a second tab pauses the first, with manual reconnect and draft recovery", async ({page,context}) => {
   await page.goto("/lounge");
   await page.getByLabel("I am 18 or older.").check();
