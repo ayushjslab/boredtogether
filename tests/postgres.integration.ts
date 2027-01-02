@@ -12,6 +12,14 @@ test("PostgreSQL persistence on a disposable migrated database",{skip:!process.e
   await s.check();await s.saveGuest(g);await s.saveGuest(other);
   assert.equal((await s.guest(g.id))?.name,g.name);
   const day=utcDay();await s.visit(g.id,day);await s.addTime(g.id,day,12);
+  const passport={days:1,last:day,games:1,favorite:3};
+  await s.savePassports([[g.id,passport],[other.id,passport]]);
+  assert.deepEqual(await s.passport(g.id),passport);
+  assert.equal(await s.vote(day,g.id,1),true);
+  assert.equal(await s.vote(day,g.id,0),false);
+  assert.equal(new Map(await s.votes(day)).get(g.id),1);
+  const entry={id:randomUUID(),kind:"notice" as const,name:g.name,chess:true,text:"Play chess?",guest:g.id,created:Date.now(),status:"approved"};
+  await s.addNote(entry);assert.deepEqual((await s.notes("approved")).find(n=>n.id===entry.id),entry);await s.deleteNote(entry.id);
   const m:Message={id:randomUUID(),author:g,text:"Database smoke test",created:Date.now(),replyTo:null,reactions:{}};
   await s.message(m);m.reactions["👋"]=[other.id];await s.react(m);
   assert.deepEqual((await s.messages()).find(v=>v.id===m.id)?.reactions,m.reactions);

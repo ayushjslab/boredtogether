@@ -5,8 +5,8 @@ import { CircleHelp, X, MessagesSquare, Coffee, ChessKnight } from "lucide-react
 
 const features = [
   { icon: MessagesSquare, title: "Say hello", body: "Choose a nickname or let us pick one. General chat is public. Add each other as friends to chat privately." },
-  { icon: Coffee, title: "Find a seat", body: "Open the lounge and tap the floor to move. Wave to another guest or take a seat by the window." },
-  { icon: ChessKnight, title: "Play a game", body: "Find the chess table under Activities on your phone. Take a seat to play, or follow a match as a spectator." }
+  { icon: Coffee, title: "Find a seat", body: "Tap a numbered table for a smaller chat, or wave to a guest. Tap the heart at the window to meet Mochi." },
+  { icon: ChessKnight, title: "Play a game", body: "Open Chess to play, or tap a guest to challenge them. You can watch when both players allow spectators." }
 ];
 
 export function CafeGuide() {

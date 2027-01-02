@@ -31,7 +31,7 @@ test("desktop and mobile guests share chat and see only chess",async({browser})=
   await a.getByRole("combobox",{name:"Chat message"}).fill("A second message");
   await a.getByRole("button",{name:"Send",exact:true}).click();
   await expect(b.locator("article.grouped").filter({hasText:"A second message"})).toBeVisible();
-  await b.getByRole("navigation",{name:"Room navigation"}).getByRole("button",{name:"Activities"}).click();
+  await b.getByRole("navigation",{name:"Room navigation"}).getByRole("button",{name:"Chess"}).click();
   await expect(b.getByRole("heading",{name:"Chess",exact:true})).toBeVisible();
   await expect(b.getByRole("tab",{name:"Daily world"})).toHaveCount(0);
   await expect(b.getByRole("button",{name:/Memory Garden/})).toHaveCount(0);
@@ -164,9 +164,9 @@ test("phone navigation keeps chat, invite, and activities usable without overflo
   await expect(composer).toBeInViewport({ratio:1});
   expect(await composer.evaluate(el=>el.getBoundingClientRect().bottom <= document.querySelector(".mobile-room-nav")!.getBoundingClientRect().top)).toBe(true);
   await page.getByRole("combobox",{name:"Chat message"}).fill("My unsent mobile draft");
-  await nav.getByRole("button",{name:"Lounge"}).click();
+  await nav.getByRole("button",{name:"Café"}).click();
   await expect(page.getByRole("img",{name:/pixel art café/})).toBeVisible();
-  await nav.getByRole("button",{name:"Activities"}).click();
+  await nav.getByRole("button",{name:"Chess"}).click();
   await expect(page.getByRole("heading",{name:"Chess",exact:true})).toBeVisible();
   await expect(page.getByRole("tab",{name:"Daily world"})).toHaveCount(0);
   await expect(page.getByRole("link",{name:/Neal|Zooniverse/i})).toHaveCount(0);
@@ -443,12 +443,15 @@ test("two guests play chess across desktop and mobile while the chat stays avail
    await page.getByRole("button",{name:/Enter the lounge/}).click();
    await expect(page.getByText("Live",{exact:true})).toBeVisible();
   }
+  await a.getByLabel("Allow spectators").check();
   await a.getByRole("button",{name:"Play chess"}).click();
   await expect(a.getByText("Waiting for someone to join…")).toBeVisible();
   await b.getByRole("button",{name:/wants to play chess/}).click();
+  await b.getByLabel("Allow spectators").check();
   await b.getByRole("button",{name:"Join game"}).click();
   await expect(a.getByText("Your move.",{exact:true})).toBeVisible();
-  await expect(c.getByText("Two people are playing. You’re watching.")).toBeVisible();
+  await c.getByRole("button",{name:"Watch game"}).click();
+  await expect(c.getByText("1 watching",{exact:true})).toBeVisible();
   const boardA=a.getByRole("group",{name:"Chess board"}),boardB=b.getByRole("group",{name:"Chess board"});
   await boardA.getByRole("button",{name:"White pawn on e2"}).click();
   await boardA.getByRole("button",{name:/Empty square on e4/}).click();
@@ -458,7 +461,7 @@ test("two guests play chess across desktop and mobile while the chat stays avail
   await a.getByRole("button",{name:"Send",exact:true}).click();
   await b.getByRole("navigation",{name:"Room navigation"}).getByRole("button",{name:"Chat"}).click();
   await expect(b.getByText("Good game!",{exact:true})).toBeVisible();
-  await b.getByRole("navigation",{name:"Room navigation"}).getByRole("button",{name:"Activities"}).click();
+  await b.getByRole("navigation",{name:"Room navigation"}).getByRole("button",{name:"Chess"}).click();
   await boardB.getByRole("button",{name:"Black pawn on e7"}).click();
   await boardB.getByRole("button",{name:/Empty square on e5/}).click();
   await expect(boardA.getByRole("button",{name:"Black pawn on e5"})).toBeVisible();

@@ -24,4 +24,10 @@ The server computes presence, topic order and recent history once per broadcast,
 
 ## Events
 
-Client events include `chat:switch`, `chat:send`, `chat:react`, `chat:typing`, `chess:join`, `chess:move`, `chess:leave`, avatar gestures, blocking, reports and presence heartbeats. Mentions are resolved server-side against guests in the same channel, respect blocks, and send an in-app `chat:mention` event after the message is saved. Both transports report a missing acknowledgment after eight seconds. The chat composer prevents duplicate submits, keeps separate drafts for each channel, and does not retry an uncertain send automatically. See `lib/protocol.ts` for types and `lib/validation.ts` for validators.
+Client events include `cafe:action`, `chat:switch`, `chat:send`, `chat:react`, `chat:typing`, `chess:join`, `chess:move`, `chess:leave`, avatar gestures, blocking, reports and presence heartbeats. Mentions are resolved server-side against guests in the same channel, respect blocks, and send an in-app `chat:mention` event after the message is saved. Both transports report a missing acknowledgment after eight seconds. The chat composer prevents duplicate submits, keeps separate drafts for each channel, and does not retry an uncertain send automatically. See `lib/protocol.ts` for types and `lib/validation.ts` for validators.
+
+## Café state
+
+Both transports share the schema in `lib/cafe.ts` and the same room coordinator. `server/tables.ts` owns the transient seat maps and per-member conversation views. `server/chess.ts` separates opt-in game listings from participant and viewer boards. `server/community.ts` caches notes, votes and passports. The server builds a separate snapshot per connection, so guests cannot access another table's conversation or another passport by changing the interface.
+
+The coordinator serializes actions before mutating the single room. A unique day and guest key enforces the ballot limit in persistent storage. Both passport counters for a new game are saved together in a single statement. Avatar movement stays in memory. A restart clears live interactions. PostgreSQL and Durable Object SQLite restore ballots, notes and passport counters. Local memory mode resets everything. See [Inside the café](activities.md) for expiry and reconnection behavior.

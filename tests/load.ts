@@ -28,7 +28,7 @@ try {
   await Promise.all(sockets.map((s,i)=>send(s,"avatar:move",{x:.1+((i+round)%8)*.1,y:.7})));
   await new Promise(r=>setTimeout(r,250));
  }
- await Promise.all(sockets.slice(0,Math.ceil(count*.35)).map(s=>send(s,"bored:toggle")));
+ await Promise.all(sockets.slice(0,16).map((s,i)=>send(s,"cafe:action",{type:"sit",table:1+i%4})));
  await new Promise(r=>setTimeout(r,300));
  latencies.sort((a,b)=>a-b);
  console.log(JSON.stringify({clients:count,acknowledgedActions:latencies.length,elapsedMs:Math.round(performance.now()-start),ackP50Ms:Math.round(latencies[Math.floor(latencies.length*.5)]),ackP95Ms:Math.round(latencies[Math.floor(latencies.length*.95)]),snapshots,approxJsonBytes:bytes},null,2));

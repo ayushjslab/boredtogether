@@ -5,6 +5,7 @@ import "./theme.css";
 import "./landing.css";
 import "./room.css";
 import "./chess.css";
+import "./cafe.css";
 const title = "Bored Together";
 const description = "A tiny café on the internet. Chat with strangers, share a moment, or just hang out.";
 export const metadata: Metadata = {

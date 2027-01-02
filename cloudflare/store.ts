@@ -1,3 +1,4 @@
+import type {Passport} from "../lib/cafe";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { ChatChannel, Guest, Message, Placement, World } from "../lib/protocol";
 import { PRIVATE_RETENTION, type SocialEdge, type PrivateMessage } from "../lib/social";
@@ -6,8 +7,11 @@ import type { Store, Report, Note, Feedback } from "../server/store";
 export class SqliteStore implements Store {
   constructor(private sql: SqlStorage) {
     sql.exec(`CREATE TABLE IF NOT EXISTS guests (id TEXT PRIMARY KEY, name TEXT NOT NULL, avatar TEXT NOT NULL, mood TEXT NOT NULL, country TEXT, banned_until INTEGER DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS cafe_passports (guest_id TEXT PRIMARY KEY, body TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS cafe_votes (day TEXT, guest_id TEXT, choice INTEGER NOT NULL CHECK(choice IN (0,1)), PRIMARY KEY(day,guest_id));
     CREATE TABLE IF NOT EXISTS visits (guest_id TEXT NOT NULL, day TEXT NOT NULL, country TEXT, seconds INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(guest_id,day));
     CREATE TABLE IF NOT EXISTS blocks (guest_id TEXT NOT NULL, target_id TEXT NOT NULL, PRIMARY KEY(guest_id,target_id));
+    CREATE INDEX IF NOT EXISTS blocks_target ON blocks(target_id);
     CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, created INTEGER NOT NULL, body TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS visits_day_country ON visits(day,country);
     CREATE INDEX IF NOT EXISTS messages_created ON messages(created);
@@ -57,6 +61,9 @@ export class SqliteStore implements Store {
   async addTime(id:string,day:string,seconds:number) { this.sql.exec("UPDATE visits SET seconds=seconds+? WHERE guest_id=? AND day=?",seconds,id,day); }
   async block(id:string,target:string) { this.sql.exec("INSERT OR IGNORE INTO blocks VALUES(?,?)",id,target); }
   async unblock(id:string,target:string) { this.sql.exec("DELETE FROM blocks WHERE guest_id=? AND target_id=?",id,target); }
+  async blockedBy(id:string) {
+    return this.records<{guest_id:string}>("SELECT guest_id FROM blocks WHERE target_id=?",id).map(r=>r.guest_id);
+  }
   async blocks(id:string) { return this.records<{target_id:string}>("SELECT target_id FROM blocks WHERE guest_id=?",id).map(r=>r.target_id); }
   async messages(channel?:ChatChannel) { return this.rows<Message>("SELECT body FROM messages WHERE created>? AND (? IS NULL OR channel=?) ORDER BY created DESC LIMIT 100",Date.now()-86400000,channel??null,channel??null).reverse(); }
   async message(m:Message) { this.sql.exec("INSERT INTO messages(id,created,body,channel) VALUES(?,?,?,?)",m.id,m.created,JSON.stringify(m),m.channel??"general"); }
@@ -64,6 +71,19 @@ export class SqliteStore implements Store {
   async react(m:Message) { this.sql.exec("UPDATE messages SET body=? WHERE id=?",JSON.stringify(m),m.id); }
   async addFeedback(f:Feedback) { this.sql.exec("INSERT INTO feedback VALUES(?,?,?)",f.id,f.created,f.text); }
   async feedback() { return this.records<Feedback>("SELECT id,created,text FROM feedback WHERE created>? ORDER BY created DESC LIMIT 200",Date.now()-90*86400000); }
+  async passport(id:string){return this.rows<Passport>("SELECT body FROM cafe_passports WHERE guest_id=?",id)[0]??null;}
+  async savePassports(entries:[string,Passport][]){
+    if(!entries.length)return;
+    this.sql.exec("INSERT OR REPLACE INTO cafe_passports(guest_id,body) VALUES "+entries.map(()=>"(?,?)").join(","),
+      ...entries.flatMap(([id,p])=>[id,JSON.stringify(p)]));
+  }
+  async votes(day:string):Promise<[string,number][]>{
+    return this.records<{guest_id:string;choice:number}>("SELECT guest_id,choice FROM cafe_votes WHERE day=?",day).map(r=>[r.guest_id,r.choice]);
+  }
+  async vote(day:string,id:string,choice:number){
+    return !!this.records("INSERT OR IGNORE INTO cafe_votes VALUES(?,?,?) RETURNING guest_id",day,id,choice).length;
+  }
+  async deleteNote(id:string){this.sql.exec("DELETE FROM notes WHERE id=?",id);}
   async addNote(n:Note) { this.sql.exec("INSERT INTO notes VALUES(?,?,?,?)",n.id,n.status,n.created,JSON.stringify(n)); }
   async notes(status:string) { return this.rows<Note>("SELECT body FROM notes WHERE status=? AND created>? ORDER BY created DESC LIMIT 100",status,Date.now()-7*86400000).map(n=>({...n,status})); }
   async reviewNote(id:string,status:string) { this.sql.exec("UPDATE notes SET status=? WHERE id=?",status,id); }
@@ -90,7 +110,8 @@ export class SqliteStore implements Store {
     this.sql.exec("DELETE FROM messages WHERE created<?",now-86400000);
     this.sql.exec("DELETE FROM reports WHERE created<?",now-30*86400000);
     this.sql.exec("DELETE FROM feedback WHERE created<?",now-90*86400000);
-    this.sql.exec("DELETE FROM notes WHERE created<?",now-7*86400000);
+    this.sql.exec("DELETE FROM cafe_votes WHERE day<?",new Date(now).toISOString().slice(0,10));
+    this.sql.exec("DELETE FROM notes WHERE created<? OR (created<? AND json_extract(body,'$.kind')='notice')",now-7*86400000,now-10800000);
   }
   async close() {}
 }

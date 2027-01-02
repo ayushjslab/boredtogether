@@ -32,7 +32,10 @@ test("room serializes chess seating and moves, honors blocking, and restores a r
   assert.equal((await b.call("chess:move",{gameId,from:"e7",to:"e5"})).ok,false);
   const moves=await Promise.all([a.call("chess:move",{gameId,from:"e2",to:"e4"}),a.call("chess:move",{gameId,from:"e2",to:"e4"})]);
   assert.deepEqual(moves.map(r=>r.ok),[true,false]);
-  await waitFor(()=>c.state?.chess?.lastMove?.to==="e4");
+  await waitFor(()=>b.state?.chess?.lastMove?.to==="e4");
+  assert.equal(c.state?.chess,null);
+  assert.equal(c.state?.cafe?.match,undefined);
+  assert.equal((await c.call("cafe:action",{type:"watch",game:gameId,watching:true})).ok,false);
   b.disconnect();await waitFor(()=>a.state?.chess?.black?.connected===false);
   restored=new Peer();room.connect(restored,guests[1],[]);
   await waitFor(()=>a.state?.chess?.black?.connected===true&&restored?.state?.chess?.me==="b");

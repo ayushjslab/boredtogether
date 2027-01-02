@@ -19,10 +19,14 @@ Open http://localhost:3000 in two independent browser profiles. With no database
 - Responsive, original pixel café with movement, seats, avatars, moods and gestures.
 - Optional public display-name selection during onboarding, anonymous random names by default, case-insensitive uniqueness among connected guests, and editable guest profiles.
 - Signed guest sessions with self-declared 18+ consent, separate General and opt-in 18+ chats, replies, reactions, in-app mentions, typing indicators, blocking and reporting.
-- A shared two-player chess table with spectators and server-validated moves.
+- Four four-seat café tables with host controls, separate conversations and reconnect grace.
+- A shared chess board with challenges, mutual spectator consent, server-validated moves and rematches.
+- A daily question, guestbook, temporary notices, Mochi the cat, an optional soundscape and a private passport.
 - Draft-only conversation starters for quiet rooms. No automated participants, artificial messages, or AI chat.
 - Operator moderation and live message removal at `/admin`, privacy and community guidelines.
 - PostgreSQL migrations, Docker deployment, tests and operational documentation.
+
+Read [Inside the café](docs/activities.md) for a walkthrough, privacy boundaries, retention periods and the UTC schedule.
 
 ## Verify
 
@@ -79,10 +83,8 @@ The app uses a custom Node HTTP server. Do not deploy this unchanged as a standa
 
 `app/` contains Next.js pages and styles. `components/` contains the interface and original SVG art. `lib/` holds shared types and validation. `server/` contains the HTTP/Socket.IO runtime, activity engine, storage and migrations runner. SQL migrations live in `migrations/`.
 
-### Friends and private chat
+### Upgrading the café
 
-Guests keep their chosen name after joining. Tap a username, use the chat menu or roster, or add someone from the Friends panel; the other guest must accept. Private encryption initializes automatically. A non-exportable device signing key restores the same guest identity when only the signed cookie is lost. Private conversations are encrypted client-side and require no external service. Browser-native translations target each visitor's device language when available; users can view originals or turn translation off. Guest identity and private keys live in the original browser, and recovery after clearing all browser data or on another device is not yet supported. Cloudflare SQLite creates the new tables automatically; PostgreSQL deployments must run `npm run migrate` to apply `003_social.sql` and `004_device_keys.sql`. See [security and moderation](docs/security.md) for threat-model and retention details.
+Apply [008_cafe.sql](migrations/008_cafe.sql) through the migration runner before starting the updated Node server. It extends guest notes and adds daily votes, passports and a block lookup index. The existing migration runner uses a transaction and supports a dry run. Cloudflare SQLite initializes the equivalent schema automatically. No new secrets or paid services are required.
 
-### Chess and past activities
-
-Chess is currently the only activity. It uses one shared two-player table; others can watch. A game has a ten-minute limit and resets on server restart. Earlier activities are hidden and disabled; their stored historical data remains intact. See [activities](docs/activities.md).
+Existing guests can transfer their identity with a single-use code from Passport. Private message keys remain on the original device. Browser-native translation is optional and falls back to the original chat text. Read [security and moderation](docs/security.md) before hosting a public room.

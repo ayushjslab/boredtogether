@@ -1,0 +1,673 @@
+.mobile-room-nav {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.cafe-scene {
+  container-type: inline-size;
+}
+.cafe-scene .scene-person {
+  pointer-events: auto;
+  padding: 0;
+  background: none;
+  min-width: 30px;
+  min-height: 32px;
+  justify-content: end;
+}
+.scene-person[data-seated="true"] {
+  transform: translate(-50%, -90%);
+  z-index: 3;
+}
+.scene-person[data-seated="true"] .person-mood,
+.scene-person[data-seated="true"]:not(:focus-visible, :hover) .person-name {
+  display: none;
+}
+.scene-person[data-seated="true"] svg {
+  width: clamp(20px, 6cqw, 40px);
+  height: auto;
+}
+.wood-table {
+  position: absolute;
+  top: 80%;
+  transform: translate(-50%, -50%);
+  width: 18%;
+  min-height: 42px;
+  display: grid;
+  place-items: center;
+  border: none;
+  background: none;
+  padding: 0;
+  z-index: 5;
+}
+.wood-table svg {
+  width: 100%;
+  opacity: 0.85;
+}
+.wood-table span {
+  position: absolute;
+  top: 34%;
+  transform: translateY(-50%);
+  font-size: clamp(10px, 2.3cqw, 14px);
+  line-height: 1.25;
+  padding: 1px 5px;
+  font-weight: 800;
+  border-radius: 5px;
+  color: #fff3db;
+  background: #542a37;
+}
+.wood-table:is([data-occupied="true"], :hover, :focus-visible) svg {
+  opacity: 1;
+  filter: drop-shadow(0 0 5px #ffdf7a);
+}
+.wood-table[data-occupied="true"] span {
+  color: #3e2547;
+  background: #fff1ba;
+}
+.cafe-tools {
+  display: flex;
+  align-items: stretch;
+  gap: 5px;
+  justify-content: space-between;
+}
+.cafe-tools button,
+.cafe-dialog button,
+.table-log button,
+.table-title button,
+.guest-roster li button.guest-name {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-weight: 700;
+  min-height: 42px;
+}
+.cafe-tools button {
+  flex: 1;
+  color: var(--plum);
+  border-radius: 14px;
+}
+.guest-name:hover,
+.table-title button:hover {
+  background: #e9def9;
+}
+.guest-roster li button.guest-name {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  text-align: left;
+  overflow-wrap: anywhere;
+  border-radius: 10px;
+}
+.guest-name svg {
+  flex: none;
+}
+.cafe-dialog {
+  padding: 0;
+  width: min(425px, 94vw);
+  max-height: 85vh;
+  max-height: min(85dvh, calc(var(--visible-height, 100vh) - 16px));
+  margin: auto;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  box-shadow: 0 22px 64px #33193240;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.cafe-dialog::backdrop {
+  background: #26172f77;
+  backdrop-filter: blur(3px);
+}
+.cafe-dialog > div {
+  padding: 0 20px 20px;
+}
+.cafe-dialog header,
+.cafe-row,
+.host {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cafe-dialog header,
+.cafe-dialog [role="status"] {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  padding: 12px 0;
+  z-index: 1;
+}
+.cafe-dialog [role="status"] {
+  top: 66px;
+  background: #f5eefc;
+  padding: 9px;
+  border-radius: 10px;
+}
+.cafe-dialog h2,
+.cafe-dialog h3,
+.table-log h3 {
+  margin: 0;
+  font-size: 24px;
+}
+.cafe-dialog header button {
+  width: 42px;
+  background: #f4eef9;
+  border-radius: 50%;
+}
+.cafe-dialog p,
+.table-log > p {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.cafe-dialog small,
+.table-log small {
+  font-size: 13px;
+  color: var(--muted);
+  flex: none;
+}
+.cafe-dialog article {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.table-listing[data-focused="true"] {
+  border-color: #ac86d9;
+  background: #faf5ff;
+}
+.table-listing .guests {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: 12px;
+  min-height: 38px;
+  margin-block: 2px;
+}
+.host {
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.cafe-dialog :is(input:not([type="checkbox"]), textarea, select) {
+  width: 100%;
+  font-size: 16px;
+  padding: 10px;
+  border: 1px solid #cfbfd7;
+  border-radius: 10px;
+  background: white;
+  color: var(--ink);
+}
+.cafe-dialog label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  min-height: 40px;
+}
+.cafe-dialog input[type="checkbox"] {
+  accent-color: var(--plum);
+  width: 18px;
+  height: 18px;
+}
+.guest-card {
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  text-align: center;
+}
+.guest-card button {
+  width: 100%;
+}
+.chat-switch[data-seated="true"] button {
+  white-space: nowrap;
+  font-size: clamp(11px, 3.4vw, 14px);
+  padding-inline: 1px;
+  min-width: 0;
+}
+.chat-switch[data-seated="true"] svg {
+  display: none;
+}
+.table-title {
+  flex: none;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.table-log {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px 3px;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+.table-log .cafe-row {
+  justify-content: start;
+  font-size: 14px;
+}
+.table-log .cafe-row button:last-child {
+  margin-left: auto;
+  width: 42px;
+  color: var(--muted);
+}
+.table-log h3 {
+  font-size: 19px;
+}
+@media (max-width: 500px) {
+  .cafe-dialog > div {
+    padding-inline: 14px;
+  }
+}
+.chess-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+}
+.chess-actions .wide {
+  min-width: 0;
+  flex: 1;
+  padding-inline: 8px;
+  margin: 0;
+}
+.share-chess,
+.chess-invite label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--muted);
+  min-height: 40px;
+  cursor: pointer;
+}
+.share-chess input,
+.chess-invite input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--plum);
+  flex: none;
+}
+.watch-count {
+  font-size: 12px;
+  color: var(--plum);
+  margin-inline: 4px;
+}
+.chess-invite {
+  position: absolute;
+  z-index: 20;
+  inset: 8% 0 auto;
+  margin: auto;
+  width: min(390px, 92vw);
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: 0 10px 38px #47305a47;
+  padding: 14px;
+  text-align: center;
+}
+.chess-invite button {
+  margin-inline: 4px;
+}
+button.toast {
+  pointer-events: auto;
+}
+@media (min-width: 961px) {
+  [data-desk="lounge"] .chess-actions .wide {
+    min-width: 112px;
+  }
+  [data-desk="lounge"] .chess-heading {
+    gap: 5px;
+  }
+  [data-desk="lounge"] .chess-heading h2 {
+    font-size: 19px;
+  }
+  [data-desk="lounge"] .chess-heading h2 svg {
+    display: none;
+  }
+}
+@container table (width < 340px) {
+  .share-chess {
+    font-size: 12px;
+    width: 88px;
+    text-align: left;
+  }
+  .chess-actions .primary,
+  .chess-actions .secondary {
+    font-size: 13px;
+    padding-inline: 6px;
+  }
+}
+.cafe-dialog .book-note {
+  background: linear-gradient(120deg, #fff3dc, #fff9f0);
+  border-color: #f2dac4;
+}
+.cafe-dialog .book-note p {
+  margin: 9px 0 0;
+  font-size: 16px;
+  color: var(--ink);
+  white-space: pre-wrap;
+}
+.cafe-dialog .empty-notes {
+  margin-top: 20px;
+}
+.cafe-dialog .daily .secondary {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  opacity: 1;
+  margin: 12px 0;
+  justify-content: space-between;
+}
+.daily i {
+  position: absolute;
+  z-index: -1;
+  inset: 0 auto 0 0;
+  background: #e7dafc;
+}
+.cafe-dialog .passport label {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-block: 10px;
+}
+.passport dl {
+  display: flex;
+  gap: 5px;
+}
+.passport dl div {
+  flex: 1;
+  padding: 10px 3px;
+  text-align: center;
+  background: #f7ebde;
+  border-radius: 12px;
+}
+.passport dt {
+  font-size: 12px;
+}
+.passport dd {
+  margin: 5px 0 0;
+  font: 700 24px var(--display);
+}
+.passport summary,
+.pair-toggle {
+  padding: 9px 0;
+  font-weight: 700;
+  color: var(--plum);
+  cursor: pointer;
+}
+.passport details {
+  margin-block: 12px;
+  padding: 8px 0;
+  border-block: 1px solid var(--line);
+}
+.passport input[type="range"] {
+  accent-color: var(--plum);
+  flex: 1;
+}
+.cafe-tools button {
+  flex-direction: column;
+  font-size: 13px;
+  gap: 3px;
+  padding: 8px 1px;
+  background: #fffcf6;
+  border: 1px solid var(--line);
+}
+.cafe-tools button:hover {
+  border-color: #ccb9e8;
+  background: #f7effc;
+}
+.cafe-tools button:first-child {
+  color: white;
+  background: var(--plum);
+  border-color: transparent;
+}
+.cafe-tools button:first-child:hover {
+  background: #714fab;
+}
+.cafe-snippets {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.cafe-snippets button {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 9px 14px;
+  background: #ffeed6;
+  border-radius: 12px;
+  color: #814c35;
+  min-height: 42px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.cafe-snippets button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  flex: 1;
+  text-align: left;
+}
+.cafe-tools + .cafe-snippets {
+  margin-top: -3px;
+}
+.cafe-scene[data-light="night"] .cafe-art {
+  filter: brightness(0.78) saturate(0.92);
+}
+.night-sky {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(#10113da3, #3c226674 37%, transparent 53%);
+  mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent);
+}
+.night-sky i {
+  position: absolute;
+  width: 2px;
+  height: 2px;
+  background: white;
+  box-shadow: 0 0 5px #fffac9;
+}
+.cafe-scene[data-light="day"] .cafe-art {
+  filter: brightness(1.08) sepia(0.1);
+}
+.cafe-scene[data-light="sunset"]::after,
+.cafe-scene[data-light="night"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  background:
+    radial-gradient(ellipse at 20% 18%, #ffac36a3, transparent 13%),
+    radial-gradient(ellipse at 40% 18%, #ffac36a3, transparent 13%),
+    radial-gradient(ellipse at 61% 18%, #ffac36a3, transparent 13%),
+    radial-gradient(ellipse at 81% 18%, #ffac36a3, transparent 13%);
+}
+.mochi {
+  position: absolute;
+  left: 53%;
+  top: 40%;
+  transform: translate(-50%, -50%);
+  width: 10%;
+  min-width: 42px;
+  min-height: 42px;
+  display: grid;
+  place-items: center;
+  z-index: 6;
+}
+.mochi svg {
+  width: 6.9cqw;
+  overflow: visible;
+}
+.mochi span {
+  position: absolute;
+  bottom: calc(50% + 1.7cqw);
+  padding: 1px 5px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: #943b33;
+  background: #fff5d9;
+}
+.mochi-card {
+  text-align: center;
+}
+.mochi-card button {
+  margin: 0 5px;
+}
+.mochi-card > div {
+  border-radius: 16px;
+  aspect-ratio: 3;
+  margin-bottom: 12px;
+  background: url(/lounge.webp) 54% 38% / 430% auto;
+  image-rendering: pixelated;
+}
+.mochi .tail {
+  transform-origin: 33px 16px;
+}
+.mochi .eyes {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mochi .tail {
+    animation: tail 9s steps(3) infinite;
+  }
+  .mochi[data-reacting="true"] .tail {
+    animation-duration: 1s;
+  }
+  .mochi .eyes {
+    animation: blink 12s steps(1) infinite;
+  }
+  .night-sky i:nth-child(odd) {
+    animation: glimmer 4s ease-in-out infinite alternate;
+  }
+  @keyframes tail {
+    0%,
+    72%,
+    100% {
+      transform: rotate(0deg);
+    }
+    86% {
+      transform: rotate(-36deg);
+    }
+  }
+  @keyframes blink {
+    0%,
+    84%,
+    88%,
+    100% {
+      opacity: 0;
+    }
+    82%,
+    86% {
+      opacity: 1;
+    }
+  }
+  @keyframes glimmer {
+    to {
+      opacity: 0.28;
+    }
+  }
+}
+@media (max-width: 400px) {
+  .cafe-tools button {
+    font-size: 11px;
+  }
+}
+.room-floor {
+  overflow-anchor: none;
+}
+@container room (height < 450px) and (width >= 550px) {
+  .room-floor {
+    grid-template-rows: auto auto auto;
+    align-content: start;
+  }
+  .room-floor .scene-frame {
+    grid-area: 1 / 1 / 4 / 2;
+    align-self: start;
+    justify-self: center;
+    width: min(100%, max(230px, calc(200cqh - 248px)));
+  }
+  .room-floor .cafe-tools {
+    grid-area: 2 / 2;
+  }
+  .room-floor .cafe-tools button {
+    font-size: 11px;
+  }
+  .room-floor .cafe-snippets {
+    grid-area: 3 / 2;
+  }
+  .room-floor .guest-roster {
+    grid-area: 4 / 1 / 5 / -1;
+  }
+}
+.friend-profile {
+  text-align: left;
+  color: var(--plum);
+  font: inherit;
+  min-height: 26px;
+  overflow-wrap: anywhere;
+}
+.friend-profile:hover {
+  text-decoration: underline;
+}
+.chat-avatar {
+  display: flex;
+  align-self: flex-start;
+  flex: none;
+  padding: 0;
+  border-radius: 8px;
+}
+.chat-switch .nav-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  background: #db503e;
+}
+.guest-preview {
+  display: flex;
+  gap: 2px;
+  flex: 1;
+  padding-left: 8px;
+}
+.guest-roster[open] .guest-preview,
+.match-summary {
+  display: none;
+}
+@media (min-width: 961px) {
+  [data-desk="lounge"] .match-summary {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+  .match-summary small {
+    display: block;
+    color: var(--muted);
+  }
+  [data-desk="lounge"] .chess-heading:has(.match-summary) h2 {
+    display: none;
+  }
+}
+@media (max-width: 360px) {
+  .cafe-tools {
+    grid-template-columns: 1fr 1.25fr 1fr 0.8fr 1fr;
+    display: grid;
+  }
+  .cafe-tools button {
+    min-width: 0;
+  }
+  .cafe-tools svg {
+    flex: none;
+  }
+}

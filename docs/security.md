@@ -24,7 +24,7 @@ Anonymous users can clear cookies or automate browsers. The app does not provide
 
 ## Persistent guests and private-chat encryption
 
-Guest names are immutable after creation. Friend codes use the full unique guest UUID (not an authentication secret). The 365-day signed cookie is renewed on session lookup; clearing or expiring it loses access. Friendship is mutual, with up to 100 relationships and one request per unordered pair. Requests, sends, key registration, reports and blocking are authenticated and serialized with room state; only accepted, non-blocked, non-banned participants may access their conversation.
+Guest names are immutable after creation. Friend codes use the full unique guest UUID (not an authentication secret). The 365-day signed cookie is renewed on session lookup. Device recovery can restore access after cookie loss. Friendship is mutual, with up to 100 relationships and one request per unordered pair. Requests, sends, key registration, reports and blocking are authenticated and serialized with room state; only accepted, non-blocked, non-banned participants may access their conversation.
 
 Private messages use browser Web Crypto: non-extractable P-256 ECDH private keys in IndexedDB, HKDF-SHA-256 with both identities and public keys, and AES-256-GCM with a fresh random 96-bit IV and authenticated message ID, sender and recipient. The service stores only encrypted envelopes and necessary metadata. Public encryption keys are immutable; contacts' first observed keys are pinned locally, and mismatches fail closed. Compare the full fingerprints out of band for stronger identity verification; there is no automatic cryptographic identity proof on first contact. HTTPS/WSS protects public traffic in transit but public messages are server-readable for moderation. Private chat has no forward secrecy, key recovery, key rotation, multi-device sync or protection from compromised browsers/site JavaScript. No cryptographic audit has been conducted. Age and identity remain self-declared.
 
@@ -35,3 +35,11 @@ Translation uses browser-native LanguageDetector and Translator APIs, detects th
 ### Device-bound guest recovery
 
 A non-exportable ECDSA P-256 signing key in IndexedDB can recover the original guest session after cookie loss. The server registers its public key only with an authenticated guest cookie and never allows replacement; recovery uses an expiring, single-use, identity-bound random challenge and a valid signature, with origin checks and rate limits. The key is separate from the encryption key; recovery issues a fresh signed HttpOnly cookie, does not bypass suspensions, and cannot restore keys if all browser data is removed. In-app browser storage may be separate or ephemeral. There is no device fingerprinting.
+
+### Café privacy and recovery
+
+Table conversations are membership-restricted and readable by the service. Recent history is shared with new arrivals. Reported messages and board entries go to moderators. Block checks apply in both directions to café interactions, including when an author disconnects. A private chess game sends no board to third parties. The public availability indicator only says that the board is occupied.
+
+A guest with a valid session can create one temporary device sign-in code. The server generates 24 random bytes and keeps only the latest code for that guest in room process memory for two minutes. An unsigned browser must accept the rules and self-declare age. The code is consumed before asynchronous checks and suspensions still apply. Device endpoints use the existing origin checks and rate limit. Do not send codes to other people or put them in URLs. This feature grants a guest session, including social actions. It does not copy or rotate private message keys.
+
+The daily vote key is a guest identity and UTC day. A fresh guest identity can vote separately. Old ballots and expired notes are pruned during maintenance, which can lag display expiry. Passports retain counters and a favourite seat until reset. See [Inside the café](activities.md) for limits and storage details.

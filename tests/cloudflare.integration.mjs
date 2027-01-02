@@ -120,6 +120,12 @@ try{
   assert.ok(reports.reports.some(r=>r.messageId===sample.id&&r.evidence.text==="moderation sample"));
   assert.equal((await emit(a,"world:contribute",{x:1,y:1,type:"pond"})).ok,false);
   assert.equal((await emit(a,"bored:choose","memory-garden")).ok,false);
+  const ballot={type:"vote",day:a.state.cafe.poll.day,choice:0};
+  assert.equal((await emit(a,"cafe:action",ballot)).ok,true);
+  assert.equal((await emit(a,"cafe:action",{type:"post",kind:"book",text:"A quiet morning",chess:false})).ok,true);
+  assert.equal((await emit(b,"cafe:action",{type:"sit",table:1})).ok,true);
+  await wait(()=>b.state.cafe.seat?.table===1);
+  assert.equal(a.state.cafe.seat,null);
   const c=a.cookie;
   a.ws.close();b.ws.close();
   await mf.dispose();
@@ -127,6 +133,10 @@ try{
   const persisted=await (await mf.dispatchFetch(origin+"/api/admin/feedback",{headers:admin})).json();
   assert.ok(persisted.feedback.some(f=>f.text==="Add more café plants"));
   const again=await guest(c);
+  assert.equal(again.state.cafe.book.items[0].text,"A quiet morning");
+  assert.equal(again.state.cafe.passport.games,1);
+  assert.deepEqual(again.state.cafe.poll.results,[1,0]);
+  assert.equal((await emit(again,"cafe:action",ballot)).ok,false);
   assert.equal(again.id,a.id);assert(again.state.messages.some(m=>m.text==="hello from Cloudflare"));assert.equal(again.state.world.placements.length,0);
   assert.ok(!JSON.stringify(again.state).includes("Adult channel test"));
   assert.equal((await emit(again,"chat:switch",{channel:"adult",adultConsent:true})).ok,true);

@@ -1,3 +1,4 @@
+import type { Passport } from "../lib/cafe";
 import { Pool } from "pg";
 import type { ChatChannel, Guest, Message, Placement, World } from "../lib/protocol";
 import type { SocialStore, SocialEdge, PrivateMessage } from "../lib/social";
@@ -5,9 +6,14 @@ import { PRIVATE_RETENTION } from "../lib/social";
 import { utcDay } from "../lib/protocol";
 export type Feedback = { id: string; text: string; created: number };
 export const FEEDBACK_RETENTION = 90 * 86400000;
-export type Note = { id: string; guest: string; text: string; status: string; created: number };
+export type Note = { name?:string; kind?:"book"|"notice"; chess?:boolean; id: string; guest: string; text: string; status: string; created: number };
 export type Report = { id: string; reporter: string; target: string; messageId: string; reason: string; evidence: Message; created: number; status: string };
 export interface Store extends SocialStore {
+  passport(id:string): Promise<Passport|null>;
+  savePassports(entries:[string,Passport][]): Promise<void>;
+  votes(day:string): Promise<[string,number][]>;
+  vote(day:string,id:string,choice:number): Promise<boolean>;
+  deleteNote(id:string): Promise<void>;
   guest(id: string): Promise<Guest | null>;
   deviceKey(id:string):Promise<string|null>;
   registerDeviceKey(id:string,key:string):Promise<void>;
@@ -22,6 +28,7 @@ export interface Store extends SocialStore {
   notes(status: string): Promise<Note[]>;
   reviewNote(id: string, status: string): Promise<void>;
   blocks(id: string): Promise<string[]>;
+  blockedBy(id:string): Promise<string[]>;
   block(id: string, target: string): Promise<void>;
   unblock(id: string, target: string): Promise<void>;
   messages(channel?:ChatChannel): Promise<Message[]>;
@@ -42,6 +49,17 @@ export interface Store extends SocialStore {
   close(): Promise<void>;
 }
 export class MemoryStore implements Store {
+  private passports=new Map<string,Passport>();
+  private ballots=new Map<string,Map<string,number>>();
+  async passport(id:string){return this.passports.get(id)??null;}
+  async savePassports(entries:[string,Passport][]){for(const [id,p] of entries)this.passports.set(id,p);}
+  async votes(day:string){return [...(this.ballots.get(day)??new Map<string,number>())];}
+  async vote(day:string,id:string,choice:number){
+    const votes=this.ballots.get(day)??new Map<string,number>();
+    if(votes.has(id))return false;
+    votes.set(id,choice);this.ballots.set(day,votes);return true;
+  }
+  async deleteNote(id:string){this.notesList=this.notesList.filter(n=>n.id!==id);}
   private deviceKeys=new Map<string,string>();
   async deviceKey(id:string){return this.deviceKeys.get(id)??null;}
   async registerDeviceKey(id:string,key:string){if(!this.deviceKeys.has(id))this.deviceKeys.set(id,key);}
@@ -67,6 +85,7 @@ export class MemoryStore implements Store {
   async addNote(n: Note) { this.notesList.push(n); }
   async notes(status: string) { return this.notesList.filter(n=>n.status===status && n.created>Date.now()-7*86400000).slice(-100).reverse(); }
   async reviewNote(id: string, status: string) { const n=this.notesList.find(n=>n.id===id); if(n) n.status=status; } private blocked = new Map<string, Set<string>>();
+  async blockedBy(id:string){return [...this.blocked].filter(([,ids])=>ids.has(id)).map(([owner])=>owner);}
   async blocks(id: string) { return [...(this.blocked.get(id) ?? [])]; }
   async block(id: string, target: string) { const s = this.blocked.get(id) ?? new Set<string>(); s.add(target); this.blocked.set(id,s); }
   async unblock(id: string, target: string) { this.blocked.get(id)?.delete(target); }
@@ -97,10 +116,30 @@ export class MemoryStore implements Store {
     for(const [k,c] of this.visitCountries) if(k.startsWith(day)) counts.set(c,(counts.get(c)||0)+1);
     const countries=[...counts].filter(([,n])=>n>=5).map(([code,visitors])=>({code,visitors}));
     return { countries, visitors: [...this.visits].filter(v => v.startsWith(day)).length, contributions: (this.worlds.get(day) ?? []).length, activities: this.results.filter(t => utcDay(t) === day).length, seconds:this.seconds.get(day) || 0 }; }
-  async prune() { this.feedbackList=this.feedbackList.filter(f=>f.created>Date.now()-FEEDBACK_RETENTION); for(const [id,m] of this.dms)if(m.created<Date.now()-PRIVATE_RETENTION)this.dms.delete(id); this.msgs = this.msgs.filter(m => m.created > Date.now() - 86400000); this.rs = this.rs.filter(r => r.created > Date.now() - 30 * 86400000); }
+  async prune() {
+    for(const d of this.ballots.keys())if(d<utcDay())this.ballots.delete(d);
+    this.notesList=this.notesList.filter(n=>n.created>Date.now()-(n.kind==="notice"?10800000:604800000));
+    this.feedbackList=this.feedbackList.filter(f=>f.created>Date.now()-FEEDBACK_RETENTION); for(const [id,m] of this.dms)if(m.created<Date.now()-PRIVATE_RETENTION)this.dms.delete(id); this.msgs = this.msgs.filter(m => m.created > Date.now() - 86400000); this.rs = this.rs.filter(r => r.created > Date.now() - 30 * 86400000); }
   async close() {}
 }
 export class PgStore implements Store {
+  async passport(id:string):Promise<Passport|null>{
+    return (await this.pool.query("SELECT body FROM cafe_passports WHERE guest_id=$1",[id])).rows[0]?.body??null;
+  }
+  async savePassports(entries:[string,Passport][]){
+    await this.pool.query(`INSERT INTO cafe_passports(guest_id,body)
+      SELECT key::uuid,value FROM jsonb_each($1::jsonb)
+      ON CONFLICT(guest_id) DO UPDATE SET body=EXCLUDED.body`,[JSON.stringify(Object.fromEntries(entries))]);
+  }
+  async votes(day:string):Promise<[string,number][]>{
+    const result=await this.pool.query("SELECT guest_id,choice FROM cafe_votes WHERE day=$1",[day]);
+    return result.rows.map(r=>[r.guest_id,r.choice]);
+  }
+  async vote(day:string,id:string,choice:number){
+    const result=await this.pool.query("INSERT INTO cafe_votes(day,guest_id,choice) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",[day,id,choice]);
+    return result.rowCount===1;
+  }
+  async deleteNote(id:string){await this.pool.query("DELETE FROM guest_notes WHERE id=$1",[id]);}
   private pool: Pool;
   async deviceKey(id:string){return (await this.pool.query("SELECT public_key FROM device_keys WHERE guest_id=$1",[id])).rows[0]?.public_key??null;}
   async registerDeviceKey(id:string,key:string){await this.pool.query("INSERT INTO device_keys VALUES($1,$2) ON CONFLICT DO NOTHING",[id,key]);}
@@ -119,12 +158,16 @@ export class PgStore implements Store {
   async addTime(id: string, day: string, seconds: number) { await this.pool.query("UPDATE visits SET seconds=seconds+$3 WHERE guest_id=$1 AND day=$2",[id,day,seconds]); }
   async addFeedback(f: Feedback) { await this.pool.query("INSERT INTO feedback(id,body,created_at) VALUES($1,$2,$3)",[f.id,f.text,new Date(f.created)]); }
   async feedback(): Promise<Feedback[]> { const r=await this.pool.query("SELECT id,body,created_at FROM feedback WHERE created_at > now()-interval '90 days' ORDER BY created_at DESC LIMIT 200");return r.rows.map(v=>({id:v.id,text:v.body,created:+v.created_at})); }
-  async addNote(n: Note) { await this.pool.query("INSERT INTO guest_notes(id,guest_id,body,status,created_at) VALUES($1,$2,$3,$4,$5)",[n.id,n.guest,n.text,n.status,new Date(n.created)]); }
+  async addNote(n: Note) { await this.pool.query("INSERT INTO guest_notes(id,guest_id,body,status,created_at,author_name,kind,chess) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",[n.id,n.guest,n.text,n.status,new Date(n.created),n.name,n.kind,!!n.chess]); }
   async notes(status: string): Promise<Note[]> {
     const r=await this.pool.query("SELECT * FROM guest_notes WHERE status=$1 AND created_at>now()-interval '7 days' ORDER BY created_at DESC LIMIT 100",[status]);
-    return r.rows.map(v=>({id:v.id,guest:v.guest_id,text:v.body,status:v.status,created:+v.created_at}));
+    return r.rows.map(v=>({id:v.id,guest:v.guest_id,text:v.body,name:v.author_name,kind:v.kind,chess:v.chess,status:v.status,created:+v.created_at}));
   }
   async reviewNote(id: string, status: string) { await this.pool.query("UPDATE guest_notes SET status=$2 WHERE id=$1",[id,status]); }
+  async blockedBy(id:string):Promise<string[]>{
+    const result=await this.pool.query("SELECT guest_id FROM blocks WHERE target_id=$1",[id]);
+    return result.rows.map(row=>row.guest_id);
+  }
   async blocks(id: string): Promise<string[]> { const r = await this.pool.query("SELECT target_id FROM blocks WHERE guest_id=$1", [id]); return r.rows.map(v=>v.target_id); }
   async block(id: string, target: string) { await this.pool.query("INSERT INTO blocks(guest_id,target_id) VALUES($1,$2) ON CONFLICT DO NOTHING", [id,target]); }
   async unblock(id: string, target: string) { await this.pool.query("DELETE FROM blocks WHERE guest_id=$1 AND target_id=$2", [id,target]); }
@@ -191,7 +234,8 @@ export class PgStore implements Store {
     await this.pool.query("DELETE FROM private_messages WHERE created<$1",[Date.now()-PRIVATE_RETENTION]);
     await this.pool.query("DELETE FROM messages WHERE created_at < now()-interval '24 hours'");
     await this.pool.query("DELETE FROM reports WHERE created_at < now()-interval '30 days'");
-    await this.pool.query("DELETE FROM guest_notes WHERE created_at < now()-interval '7 days'");
+    await this.pool.query("DELETE FROM cafe_votes WHERE day<$1",[utcDay()]);
+    await this.pool.query("DELETE FROM guest_notes WHERE created_at < now()-interval '7 days' OR (kind='notice' AND created_at < now()-interval '3 hours')");
   }
   async close() { await this.pool.end(); }
 }

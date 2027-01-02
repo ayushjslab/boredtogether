@@ -9,13 +9,14 @@ import {nicknameSchema} from "../lib/validation";
 export function Consent({onClose,onEnter}: {onClose:()=>void;onEnter:(g:Guest)=>void}) {
  const [age,setAge]=useState(false), [rules,setRules]=useState(false), [busy,setBusy]=useState(false), [error,setError]=useState("");
  const [name,setName]=useState(()=>rememberedName());
+ const [pair,setPair]=useState(false),[code,setCode]=useState("");
  const invalidName=!!name.trim()&&!nicknameSchema.safeParse(name).success;
  const dialog=useRef<HTMLDialogElement>(null);
  useEffect(()=>{const d=dialog.current; d?.showModal(); return ()=>d?.close();},[]);
  async function enter() {
   setBusy(true); setError("");
   try {
-   const r=await fetch("/api/session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({age,rules,name:name.trim()||undefined})});
+   const r=await fetch(pair?"/api/session/device":"/api/session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(pair?{action:"redeem",age,rules,code:code.trim()}:{age,rules,name:name.trim()||undefined})});
    const data=await r.json(); if(!r.ok) throw new Error(data.error || "Could not join");
    await rememberGuest(data.guest);
    onEnter(data.guest);
@@ -24,12 +25,15 @@ export function Consent({onClose,onEnter}: {onClose:()=>void;onEnter:(g:Guest)=>
  return <dialog ref={dialog} className="consent-dialog" onCancel={onClose} aria-labelledby="consent-title">
   <div className="dialog-head"><span className="eyebrow">Before you enter</span><button className="icon-button" onClick={onClose} aria-label="Close"><X/></button></div>
   <h2 id="consent-title">Welcome to the café</h2><p>Everyone in General can see your messages.</p>
+  {pair?<label className="entry-name">One-time code from your café passport<input autoComplete="off" autoCapitalize="none" spellCheck={false} value={code} onChange={e=>setCode(e.target.value)}/></label>:<>
   <label className="entry-name">Display name <span>(optional)</span><input aria-label="Display name (optional)" aria-describedby="entry-name-hint" value={name} maxLength={NICKNAME_MAX} placeholder="e.g. Alex or sleepycat" autoComplete="off" onChange={e=>{setName(e.target.value);setError("");}} aria-invalid={invalidName||undefined}/></label>
   <p className="entry-name-hint" id="entry-name-hint">{invalidName?"Use a nickname of 2–20 characters that isn't a staff name.":"Leave blank for a random name. Your nickname is permanent and stays on this browser."}</p>
+  </>}
+  <button type="button" className="pair-toggle" onClick={()=>{setPair(!pair);setError("");}}>{pair?"Use a new guest instead":"Use a code from another device"}</button>
   <label className="check-line"><input type="checkbox" checked={age} onChange={e=>setAge(e.target.checked)}/> I am 18 or older.</label>
   <label className="check-line"><input type="checkbox" checked={rules} onChange={e=>setRules(e.target.checked)}/> <span>I accept the <Link href="/guidelines" target="_blank">community rules</Link>.</span></label>
   {error&&<p role="alert" className="error">{error}</p>}
-  <button className="primary wide" disabled={!age||!rules||busy||invalidName} onClick={enter}>{busy?"Joining…":"Enter the lounge"}<ArrowRight size={19} aria-hidden/></button>
+  <button className="primary wide" disabled={!age||!rules||busy||(pair?code.trim().length!==32:invalidName)} onClick={enter}>{busy?"Joining…":"Enter the lounge"}<ArrowRight size={19} aria-hidden/></button>
   <small>No account needed. Age is self-declared.</small>
  </dialog>;
 }

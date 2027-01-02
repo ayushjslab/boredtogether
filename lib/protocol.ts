@@ -14,7 +14,7 @@ export type Reaction = typeof reactions[number];
 export type Guest = { id: string; name: string; avatar: Avatar; mood: string; country?: string };
 export type Person = Guest & { x: number; y: number; seat: number | null; typing: boolean };
 export type ChatChannel = "general" | "adult";
-export type Message = { id: string; author: Guest; text: string; created: number; replyTo: string | null; reactions: Record<string, string[]>; mentions?: string[]; channel?:ChatChannel };
+export type Message = { source?:"book"|"notice"|"table"; id: string; author: Guest; text: string; created: number; replyTo: string | null; reactions: Record<string, string[]>; mentions?: string[]; channel?:ChatChannel };
 export type Placement = { x: number; y: number; type: WorldObject };
 export type World = { date: string; placements: Placement[]; contributed?: boolean };
 export type MiniGameType = "memory-garden" | "signal-hunt" | "cafe-quiz";
@@ -27,6 +27,7 @@ export type Activity = { id: string; type: ActivityType; starts: number; ends: n
 export type Topic = { id: string; text: string; votes: number; voted: boolean };
 export type ChessColor = "w" | "b";
 export type ChessView = {
+  opponentId?:string; spectators?:number;
   id: string;
   fen: string;
   status: "waiting" | "playing" | "finished";
@@ -40,9 +41,10 @@ export type ChessView = {
   endsAt?: number;
   reconnectUntil?: number;
 };
-export type RoomState = { capacity: number; environment: "day" | "night"; notes: {id:string;text:string}[]; topics: Topic[]; blocked: string[]; people: Person[]; mentionable:Guest[]; channel:ChatChannel; messages: Message[]; bored: { votes: number; required: number; voted: boolean; cooldownUntil: number; preferred?: ActivityType; preferences?: Partial<Record<ActivityType,number>> }; activity: Activity | null; chess: ChessView | null; world: World; nextEvent: number | null };
+export type RoomState = { cafe?:import("./cafe").CafeView; capacity: number; environment: "day" | "night"; notes: {id:string;text:string}[]; topics: Topic[]; blocked: string[]; people: Person[]; mentionable:Guest[]; channel:ChatChannel; messages: Message[]; bored: { votes: number; required: number; voted: boolean; cooldownUntil: number; preferred?: ActivityType; preferences?: Partial<Record<ActivityType,number>> }; activity: Activity | null; chess: ChessView | null; world: World; nextEvent: number | null };
 export type Ack = (result: { ok: boolean; error?: string }) => void;
 export interface ClientEvents {
+  "cafe:action": (action:import("./cafe").CafeAction,ack:Ack)=>void;
   "feedback:submit": (text: string, ack: Ack) => void;
   "note:submit": (text: string, ack: Ack) => void;
   "topic:submit": (text: string, ack: Ack) => void;

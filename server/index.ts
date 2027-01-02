@@ -181,11 +181,11 @@ io.use(async (socket, done) => {
     if (!guest) return done(new Error("Session required"));
     if (!room.available(id)) return done(new Error(ROOM_FULL));
     socket.data.guest = guest;
-    socket.data.blocks = await store.blocks(id);
+    [socket.data.blocks,socket.data.blockedBy] = await Promise.all([store.blocks(id),store.blockedBy(id)]);
     done();
   } catch { done(new Error("Connection failed")); }
 });
-io.on("connection", socket => room.connect(socket as unknown as RoomPeer, socket.data.guest as Guest, socket.data.blocks as string[]));
+io.on("connection", socket => room.connect(socket as unknown as RoomPeer, socket.data.guest as Guest, socket.data.blocks as string[], socket.data.blockedBy as string[]));
 const timer = setInterval(()=>{void room.tick().catch(()=>{});},1000);
 http.listen(port,"0.0.0.0",()=>console.log("Bored Together listening on "+port+(process.env.DATABASE_URL ? "" : " (development memory storage)")));
 async function shutdown() {

@@ -1,4 +1,9 @@
 "use client";
+import {Board,Daily,PassportCard} from "./CafeCommunity";
+import {useAmbience} from "./useAmbience";
+import {titles,CafeDialog,TableList,TableChat,type Panel} from "./CafeTables";
+import type {SendCafe} from "../lib/cafe";
+import {Armchair,BookOpen,Pin,Ticket,MessageCircleQuestion} from "lucide-react";
 import { Friends } from "./Friends";
 import { socialRequest,useFriends,type FocusContact } from "./useFriends";
 import { TranslatedText, TranslationSetting } from "./TranslatedText";
@@ -26,7 +31,7 @@ export function Lounge() {
  const [room,setRoom]=useState<RoomState|null>(null), [status,setStatus]=useState("Connecting"), [notice,setNotice]=useState("");
  const socket=useRef<RoomConnection|null>(null);
  const [unread,setUnread]=useState(0);
- const [chatTab,setChatTab]=useState<"public"|"friends">("public"),[socialVersion,setSocialVersion]=useState(0),[friendUnread,setFriendUnread]=useState(false),[translation,setTranslation]=useState(true);
+ const [chatTab,setChatTab]=useState<"public"|"friends"|"table">("public"),[socialVersion,setSocialVersion]=useState(0),[friendUnread,setFriendUnread]=useState(false),[translation,setTranslation]=useState(true);
  const [channel,setChannel]=useState<ChatChannel>("general"),[adultApproved,setAdultApproved]=useState(false),[adultOpen,setAdultOpen]=useState(false),[switching,setSwitching]=useState(false);
  const [mentionAlert,setMentionAlert]=useState<{messageId:string;from:string;channel:ChatChannel;count:number}|null>(null);
  const [focusContact,setFocusContact]=useState<FocusContact|null>(null);
@@ -41,6 +46,9 @@ export function Lounge() {
  const [desktopView,setDesktopView]=useState<"lounge"|"activities"|null>(null);
  const desk = desktopView ?? (room?.chess?.status==="playing" ? "activities" : "lounge");
  function navigateRoom(view: typeof mobileView) {
+  if(view==="lounge"&&room?.chess&&!room.chess.me&&room.chess.status!=="waiting"){
+    const s=socket.current;if(s?.connected)s.emit("cafe:action",{type:"watch",game:room.chess.id,watching:false},()=>{});
+  }
   if(view!=="chat") setDesktopView(view);
   setMobileView(view);
   window.scrollTo(0,0);
@@ -48,17 +56,82 @@ export function Lounge() {
  const {keyboard,compact}=useAppViewport(!!guest);
  const [roomFull,setRoomFull]=useState(false);
  const [shareLabel,setShareLabel]=useState("Invite");
+ const offset=useRef(0);
  const [now,setNow]=useState(Date.now());
  const [country,setCountry]=useState("");
  const profileDialog=useRef<HTMLDialogElement>(null), reportDialog=useRef<HTMLDialogElement>(null), adultDialog=useRef<HTMLDialogElement>(null);
  const [reportTarget,setReportTarget]=useState<{id:string;name:string}|null>(null), [reportReason,setReportReason]=useState(""), [reportError,setReportError]=useState(""), [reportBusy,setReportBusy]=useState(false);
  const [profileOpen,setProfileOpen]=useState(false), [name,setName]=useState(""), [avatar,setAvatar]=useState<Avatar>("peach"), [mood,setMood]=useState("");
  const [feedbackOpen,setFeedbackOpen]=useState(false);
+ const chatPosition=useRef(0);
  const scroll=useRef<HTMLDivElement>(null), nearBottom=useRef(true), lastMessage=useRef("");
  useKeepChatBottom(scroll,nearBottom,!!guest&&chatTab==="public");
  const noticeTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
  const flash=useCallback((s:string)=>{setNotice(s); if(noticeTimer.current) clearTimeout(noticeTimer.current); noticeTimer.current=setTimeout(()=>setNotice(""),3500);},[]);
  const { draft, reply, setReply, sending, send, typing, markMention } = useChatComposer(socket, flash,channel);
+ const [panel,setPanel]=useState<Panel|null>(null);
+ const sound=useAmbience();
+ const cafe=room?.cafe,seat=cafe?.seat;
+ const [outgoing,setOutgoing]=useState<string|null>(null);
+ useEffect(()=>{
+  if(!outgoing)return;
+  if(room?.chess?.status==="playing"&&room.chess.opponentId===outgoing){
+    setOutgoing(null);setPanel(null);navigateRoom("activities");
+    return;
+  }
+  const timer=setTimeout(()=>setOutgoing(null),65000);
+  return()=>clearTimeout(timer);
+ },[outgoing,room?.chess?.id,room?.chess?.status]);
+ const [shareInvite,setShareInvite]=useState(false);
+ const [shareResponse,setShareResponse]=useState(false);
+ const [returning,setReturning]=useState<string|null>(null);
+ const previousGuests=useRef<Set<string>|null>(null);
+ useEffect(()=>{
+  if(!room||!social.ready)return;
+  const previous=previousGuests.current;
+  previousGuests.current=new Set(room.people.map(p=>p.id));
+  if(!previous)return;
+  const arrival=room.people.find(p=>!previous.has(p.id)&&social.list.some(f=>f.contact.id===p.id&&f.status==="accepted"));
+  if(arrival)setReturning(arrival.id);
+ },[room?.people,social.ready,social.list]);
+ useEffect(()=>{if(!returning)return;const timer=setTimeout(()=>setReturning(null),8000);return()=>clearTimeout(timer);},[returning]);
+ useEffect(()=>setShareInvite(false),[panel]);
+ useEffect(()=>setShareResponse(false),[cafe?.invite?.id]);
+ const friendBack=room?.people.find(p=>p.id===returning);
+ const fav=cafe?.passport?.favorite;
+ const suggestion=fav!=null&&!seat&&!room?.people.some(p=>p.seat===fav);
+ const utc=new Date(now).getUTCHours();
+ const session=utc===0?"Midnight question":utc===18&&new Date(now).getUTCDay()===5?"Friday chess":utc===12&&new Date(now).getUTCDay()===0?"Sunday guestbook":null;
+ const focusGuest=panel?.page==="guest"?room?.people.find(p=>p.id===panel.id):undefined;
+ const guestTable=cafe?.tables.find(t=>focusGuest&&t.occupants.includes(focusGuest.id));
+ function showGuest(id:string){
+   if(id===guest?.id){setPanel(null);openProfile();return;}
+   if(!room?.people.some(p=>p.id===id)){flash("This guest has left.");return;}
+   setPanel({page:"guest",id});
+ }
+ const sendCafe:SendCafe=(data,done)=>action(ack=>socket.current!.emit("cafe:action",data,r=>{
+  ack(r);if(!r.ok)return;
+  if(data.type==="challenge"){setOutgoing(data.target);setPanel(null);flash("Chess invitation sent");}
+  if((data.type==="watch"&&data.watching)||(data.type==="respond"&&data.accept))navigateRoom("activities");
+  if(data.type==="stand"){setPanel(null);setChatTab("public");}
+  done?.();
+ }));
+ const lastTableMessage=seat?.messages.at(-1);
+ const [tableUnread,setTableUnread]=useState(false);
+ const lastSeenTableMessage=useRef<string|undefined>(undefined);
+ useEffect(()=>{
+  if(!lastTableMessage||lastTableMessage.author.id===guest?.id||(chatTab==="table"&&(mobileView==="chat"||window.matchMedia("(min-width:961px)").matches))){lastSeenTableMessage.current=lastTableMessage?.id;setTableUnread(false);}
+  else setTableUnread(lastSeenTableMessage.current!==lastTableMessage.id);
+ },[lastTableMessage?.id,seat?.token,chatTab,mobileView,guest?.id]);
+ const [pendingSeat,setPendingSeat]=useState<number|null>(null);
+ function tableChat(){
+   setPanel(null);setChatTab("table");navigateRoom("chat");
+ }
+ function joinChat(table:number){setPendingSeat(table);setPanel(null);}
+ useEffect(()=>{
+   if(pendingSeat&&seat?.table===pendingSeat){setPendingSeat(null);tableChat();}
+   else if(!seat)setChatTab(t=>t==="table"?"public":t);
+ },[seat?.token,pendingSeat]);
  const connected = status === "Connected";
  // During a deployment Cloudflare may briefly keep the previous room server alive.
  // Its snapshots have no channel field; that server only supports the general chat.
@@ -77,13 +150,13 @@ export function Lounge() {
  },[reportTarget]);
  useEffect(()=>{if(!adultOpen)return;const dialog=adultDialog.current;dialog?.showModal();return()=>dialog?.close();},[adultOpen]);
  useEffect(()=>{
-   const timer=setInterval(()=>setNow(Date.now()),1000);
+   const timer=setInterval(()=>setNow(Date.now()+offset.current),1000);
    return ()=>clearInterval(timer);
  },[]);
  useEffect(()=>{
    if(chatTab==="public" && scroll.current?.clientHeight && nearBottom.current){
      scroll.current.scrollTop=scroll.current.scrollHeight;setUnread(0);
-   }
+   }else if(chatTab==="public"&&scroll.current?.clientHeight){scroll.current.scrollTop=chatPosition.current;}
  },[mobileView,chatTab]);
  useEffect(() => () => { if (noticeTimer.current) clearTimeout(noticeTimer.current); }, []);
  useEffect(()=>{
@@ -97,7 +170,7 @@ export function Lounge() {
   s.on("connect",()=>{setStatus("Connecting");s.emit("presence:heartbeat");});
   s.on("disconnect",()=>{setStatus("Disconnected");setChannel("general");setSwitching(false);setAdultOpen(false);});
   s.on("connect_error",e=>{setRoomFull(e.message===ROOM_FULL);setStatus(e.message===ROOM_FULL?"Café full":"Connection failed");});
-  s.on("room:state",state=>{setRoom(state);setStatus("Connected");setRoomFull(false);});
+  s.on("room:state",state=>{if(state.cafe){offset.current=state.cafe.now-Date.now();setNow(state.cafe.now);}setRoom(state);setStatus("Connected");setRoomFull(false);});
   s.on("room:notice",message=>{if(message===ROOM_FULL){setRoomFull(true);setStatus("Café full");}else flash(message);});
   s.on("chat:mention",d=>{setMentionAlert(previous=>({...d,count:previous?.channel===d.channel?(previous.count+1):1}));flash(d.from+" mentioned you");});
   s.on("social:changed",()=>{socialChanged();setFriendUnread(true);});
@@ -151,6 +224,11 @@ export function Lounge() {
  const me=room?.people.find(p=>p.id===guest?.id);
  const blocked=room?.blocked ?? [];
  const visibleMessages=room&&roomChannel===channel?room.messages:[];
+ function authorOptions(author:Guest){
+  if(author.id===guest?.id){openProfile();return;}
+  if(room?.people.some(p=>p.id===author.id))showGuest(author.id);
+  else openFriends(author);
+ }
  const quiet=connected && roomChannel===channel && (!visibleMessages.length || now-(visibleMessages.at(-1)?.created ?? 0)>60000);
  function suggestTopic() {
   if(draft.trim() || !connected)return;
@@ -196,26 +274,67 @@ export function Lounge() {
    <button className="secondary invite-button" onClick={invite} aria-label="Invite a friend"><Share2 size={18} aria-hidden/><span>{shareLabel}</span></button>
    <button className="secondary profile-button" onClick={openProfile} aria-label="Your guest"><PixelAvatar avatar={me?.avatar || guest.avatar} size={25}/> Your guest</button></div></div>
   {!connected && status!=="Connecting" && <div className="connection-banner" role="status">{roomFull?ROOM_FULL:"Chat is paused. Your draft is still here."} <button onClick={()=>socket.current?.connect()}>Reconnect</button></div>}
-  {notice&&<div className="toast" role="status">{notice}</div>}
+  {!notice&&friendBack&&!cafe?.invite&&<button className="toast" onClick={()=>{setReturning(null);showGuest(friendBack.id);}}>{friendBack.name} is back in the café. Say hello →</button>}
+  {cafe?.invite&&<div className="chess-invite" role="status"><strong>{cafe.invite.name} invited you to chess</strong>
+   <label><input type="checkbox" checked={shareResponse} onChange={e=>setShareResponse(e.target.checked)}/> Allow spectators</label>
+   <button className="primary" onClick={()=>sendCafe({type:"respond",invite:cafe.invite!.id,accept:true,share:shareResponse})}>Accept</button>
+   <button className="secondary" onClick={()=>sendCafe({type:"respond",invite:cafe.invite!.id,accept:false,share:false})}>Decline</button>
+  </div>}
+  {notice&&!panel&&<div className="toast" role="status">{notice}</div>}
   <nav className="mobile-room-nav" aria-label="Room navigation">
-   <button aria-pressed={mobileView==="chat"} onClick={()=>navigateRoom("chat")}><MessageCircle size={21} aria-hidden/>Chat{(unread>0||mentionAlert)&&mobileView!=="chat"&&<i className="nav-dot"/>}</button>
-   <button aria-pressed={mobileView==="lounge"} onClick={()=>navigateRoom("lounge")}><Coffee size={21} aria-hidden/>Lounge</button>
-   <button aria-pressed={mobileView==="activities"} onClick={()=>navigateRoom("activities")}><ChessKnight size={21} aria-hidden/>Activities{room?.chess?.status==="waiting"&&!room.chess.me&&<i className="nav-dot"/>}</button>
+   <button aria-pressed={mobileView==="chat"&&chatTab!=="friends"} onClick={()=>{if(chatTab==="friends")setChatTab("public");navigateRoom("chat");}}><MessageCircle size={21} aria-hidden/>Chat{(unread>0||mentionAlert||tableUnread)&&mobileView!=="chat"&&<i className="nav-dot"/>}</button>
+   <button aria-pressed={mobileView==="lounge"} onClick={()=>navigateRoom("lounge")}><Coffee size={21} aria-hidden/>Café</button>
+   <button aria-pressed={mobileView==="activities"} onClick={()=>navigateRoom("activities")}><ChessKnight size={21} aria-hidden/>Chess{room?.chess?.status==="waiting"&&!room.chess.me&&<i className="nav-dot"/>}</button>
+   <button aria-pressed={mobileView==="chat"&&chatTab==="friends"} onClick={()=>openFriends()}><UsersRound size={21} aria-hidden/>Friends{friendUnread&&<i className="nav-dot"/>}</button>
   </nav>
+  {panel&&cafe&&<CafeDialog title={titles[panel.page]} notice={notice} close={()=>setPanel(null)}>
+   {(panel.page==="book"||panel.page==="notice")&&<Board kind={panel.page} entries={cafe[panel.page]} self={guest.id} people={room?.people??[]} send={sendCafe} flash={flash}/>}
+   {panel.page==="poll"&&<Daily poll={cafe.poll} send={sendCafe} discuss={()=>{setPanel(null);navigateRoom("chat");switchChannel("general");}}/>}
+   {panel.page==="passport"&&cafe.passport&&<PassportCard passport={cafe.passport} friends={social.ready?social.list.filter(f=>f.status==="accepted").length:undefined} send={sendCafe}>{sound}</PassportCard>}
+   {panel.page==="cat"&&<div className="mochi-card"><div role="img" aria-label="Mochi asleep at the window"/><p aria-live="polite">{cafe.cat?.text??"Mochi is resting by the window."}</p>
+    <button className="primary" disabled={!!cafe.cat} onClick={()=>sendCafe({type:"cat",wave:false})}>Pet Mochi</button>
+    <button className="secondary" disabled={!!cafe.cat} onClick={()=>sendCafe({type:"cat",wave:true})}>Wave</button></div>}
+   {panel.page==="tables"&&<TableList cafe={cafe} focus={panel.table} people={room?.people??[]} self={guest.id} send={sendCafe} chat={tableChat} joined={joinChat} profile={showGuest}/>}
+   {panel.page==="guest"&&(focusGuest?<div className="guest-card">
+    <PixelAvatar avatar={focusGuest.avatar} size={56}/><h3>{focusGuest.name}</h3>
+    <p>{guestTable?"At table "+guestTable.id:(room?.chess?.opponentId===focusGuest.id||cafe.match?.players.includes(focusGuest.id))?"Playing chess":"In the café"}</p>
+    {!blocked.includes(focusGuest.id)&&<>
+     <button className="primary" onClick={()=>{setPanel(null);void addFriend(focusGuest.id);}}>{social.list.some(f=>f.contact.id===focusGuest.id)?"Friend options":"Add friend"}</button>
+     <button className="secondary" onClick={()=>action(a=>socket.current!.emit("avatar:gesture",{emoji:"👋",target:focusGuest.id},r=>{a(r);if(r.ok)flash("Wave sent");}))}>Wave</button>
+     {guestTable&&guestTable.id!==seat?.table&&!guestTable.closed&&!guestTable.unavailable&&guestTable.occupants.length<4&&<button className="secondary" onClick={()=>sendCafe({type:"sit",table:guestTable.id},()=>joinChat(guestTable.id))}>Join table {guestTable.id}</button>}
+     {!cafe.occupied&&(!room?.chess||room.chess.status==="finished")&&<>
+      <button className="secondary" onClick={()=>sendCafe({type:"challenge",target:focusGuest.id,share:shareInvite})}>Challenge to chess</button>
+      <label><input type="checkbox" checked={shareInvite} onChange={e=>setShareInvite(e.target.checked)}/>Allow spectators</label></>}
+    </>}
+    <button className="secondary" onClick={()=>{setPanel(null);changeBlock(focusGuest.id,blocked.includes(focusGuest.id));}}>{blocked.includes(focusGuest.id)?"Unblock":"Block"}</button>
+   </div>:<p>This guest has left.</p>)}
+  </CafeDialog>}
   <div className="lounge-layout">
    <section className="lounge-left" aria-label="Shared lounge">
     <div className="room-floor">
-    <div className="scene-frame"><CafeScene people={room?.people || []} self={guest.id} onMove={move} environment={room?.environment}/></div>
-    <div className="scene-tools"><span>Tap the floor to move<span> or use the arrow keys</span></span>
-     <details><summary>Seats</summary><div className="seat-list">{Array.from({length:6},(_,i)=><button key={i} disabled={room?.people.some(p=>p.seat===i&&p.id!==guest.id)} onClick={event=>{
+    <div className="scene-frame"><CafeScene people={room?.people || []} self={guest.id} onMove={move} cafe={cafe} mochi={()=>setPanel({page:"cat"})} table={table=>setPanel({page:"tables",table})} profile={showGuest} environment={utc<6||utc>=20?"night":utc<15?"day":"sunset"}/></div>
+    <div className="scene-tools"><span>{seat?"Sitting at table "+seat.table:<>Tap the floor to move<span> or use the arrow keys</span></>}</span>
+     <details><summary>Seats</summary><div className="seat-list">{Array.from({length:6},(_,i)=><button key={i} disabled={!!seat||room?.people.some(p=>p.seat===i&&p.id!==guest.id)} onClick={event=>{
       event.currentTarget.closest("details")?.removeAttribute("open");
       action(a=>socket.current!.emit("avatar:move",{x:.13+i*.145,y:.64,seat:i},a));
      }}>Seat {i+1}</button>)}</div></details>
      <div className="gesture-row">{reactions.map(e=><button key={e} aria-label={"Send "+e} onClick={()=>action(a=>socket.current!.emit("avatar:gesture",{emoji:e},a))}>{e}</button>)}</div>
     </div>
-    <details className="guest-roster" open>
-     <summary><span>Who's here</span><span>{room?.people.length ?? 0} / {room?.capacity ?? ROOM_CAPACITY} <span aria-hidden="true">⌄</span></span></summary>
-     <ul>{room?.people.map(person=><li key={person.id}><PixelAvatar avatar={person.avatar} size={28}/><span>{person.name}{person.id===guest.id&&<small> · you</small>}{person.mood&&<small className="roster-mood">{person.mood}</small>}</span>{person.id!==guest.id&&<>{!blocked.includes(person.id)&&<><button className="secondary friend-roster" aria-label={social.list.some(f=>f.contact.id===person.id)?"Friend options for "+person.name:"Add "+person.name+" as friend"} onClick={()=>void addFriend(person.id)}>{social.list.some(f=>f.contact.id===person.id)?"✓":"＋"}</button><button className="secondary" aria-label={"Wave at "+person.name} onClick={()=>action(a=>socket.current!.emit("avatar:gesture",{emoji:"👋",target:person.id},a))}>👋</button></>}<button className="secondary roster-block" aria-label={(blocked.includes(person.id)?"Unblock ":"Block ")+person.name} onClick={()=>changeBlock(person.id,blocked.includes(person.id))}>{blocked.includes(person.id)?"Unblock":"Block"}</button></>}</li>)}</ul>
+    {cafe&&<div className="cafe-tools">
+      <button onClick={()=>setPanel({page:"tables",table:seat?.table})}><Armchair size={18}/>Tables</button>
+      <button aria-label="Guestbook" onClick={()=>setPanel({page:"book"})}><BookOpen size={18}/>Guestbook</button>
+      <button onClick={()=>setPanel({page:"notice"})}><Pin size={18}/>Notices</button>
+      <button onClick={()=>setPanel({page:"poll"})}><MessageCircleQuestion size={18}/>Daily</button>
+      <button disabled={!cafe.passport} onClick={()=>setPanel({page:"passport"})}><Ticket size={18}/>Passport</button>
+    </div>}
+    {cafe&&<div className="cafe-snippets">
+     {session&&<button onClick={()=>utc===18?navigateRoom("activities"):setPanel({page:utc===0?"poll":"book"})}>{session} · {utc.toString().padStart(2,"0")}:00 UTC →</button>}
+     {suggestion&&<button onClick={()=>action(a=>socket.current!.emit("avatar:move",{x:.13+fav*.145,y:.64,seat:fav},a))}>Your favourite seat {fav+1} is free · Sit down →</button>}
+     <button onClick={()=>setPanel({page:"book"})}><BookOpen size={16}/><span>{cafe.book.items[0]?cafe.book.items[0].name+" · "+cafe.book.items[0].text:"Leave a note for the next guest"}</span> ↗</button>
+    </div>}
+    <details className="guest-roster">
+     <summary><span>Who's here</span><span className="guest-preview" aria-hidden="true">{room?.people.slice(0,5).map(p=><PixelAvatar key={p.id} avatar={p.avatar} size={22}/>)}</span><span>{room?.people.length ?? 0} / {room?.capacity ?? ROOM_CAPACITY} <span aria-hidden="true">⌄</span></span></summary>
+     <ul>{room?.people.map(person=><li key={person.id}><button className="guest-name" onClick={()=>showGuest(person.id)}><PixelAvatar avatar={person.avatar} size={28}/><span>{person.name}{person.id===guest.id&&<small> · you</small>}{person.mood&&<small className="roster-mood">{person.mood}</small>}</span></button>{person.id!==guest.id&&<>{!blocked.includes(person.id)&&<><button className="secondary friend-roster" aria-label={social.list.some(f=>f.contact.id===person.id)?"Friend options for "+person.name:"Add "+person.name+" as friend"} onClick={()=>void addFriend(person.id)}>{social.list.some(f=>f.contact.id===person.id)?"✓":"＋"}</button><button className="secondary" aria-label={"Wave at "+person.name} onClick={()=>action(a=>socket.current!.emit("avatar:gesture",{emoji:"👋",target:person.id},a))}>👋</button></>}<button className="secondary roster-block" aria-label={(blocked.includes(person.id)?"Unblock ":"Block ")+person.name} onClick={()=>changeBlock(person.id,blocked.includes(person.id))}>{blocked.includes(person.id)?"Unblock":"Block"}</button></>}</li>)}</ul>
     </details>
     {room?.people.length===1&&<div className="invite-card">
       <h2>Room for one more</h2>
@@ -223,18 +342,19 @@ export function Lounge() {
       <button className="secondary" onClick={invite}><Share2 size={16} aria-hidden/>Invite a friend</button>
     </div>}
     </div>
-    <ChessTable game={room?.chess??null} connected={connected} now={now}
-      onJoin={ack=>{const s=socket.current;if(!s?.connected){ack({ok:false,error:"Reconnect to play."});return;}setDesktopView("activities");s.emit("chess:join",ack);}}
+    <ChessTable cafe={cafe} send={sendCafe} back={()=>{setDesktopView("lounge");setMobileView("lounge");}} game={room?.chess??null} connected={connected} now={now}
+      onJoin={(ack,share)=>{const s=socket.current;if(!s?.connected){ack({ok:false,error:"Reconnect to play."});return;}setDesktopView("activities");s.emit("cafe:action",{type:"play",share,waiting:room?.chess?.status==="waiting"?room.chess.id:null},ack);}}
       onLeave={ack=>{const s=socket.current;if(!s?.connected){ack({ok:false,error:"Reconnect to continue."});return;}s.emit("chess:leave",ack);}}
       onMove={(move,ack)=>{const s=socket.current;if(!s?.connected){ack({ok:false,error:"Reconnect to move."});return;}s.emit("chess:move",move,ack);}}/>
    </section>
-   <section className="chat-panel" aria-label={chatTab==="public"?(channel==="general"?"General chat":"18+ chat"):"Friends and private chat"}>
-    <div className="chat-switch" role="tablist" aria-label="Chat conversations">
+   <section className="chat-panel" aria-label={chatTab==="public"?(channel==="general"?"General chat":"18+ chat"):chatTab==="table"?"Table chat":"Friends and private chat"}>
+    <div data-seated={!!seat} className="chat-switch" role="tablist" aria-label="Chat conversations">
      <button role="tab" aria-selected={chatTab==="public"&&channel==="general"} disabled={switching} onClick={()=>switchChannel("general")}><MessagesSquare size={16} aria-hidden/>General{mentionAlert?.channel==="general"&&<i className="nav-dot"/>}</button>
      <button role="tab" aria-selected={chatTab==="public"&&channel==="adult"} disabled={switching} onClick={()=>switchChannel("adult")}><Heart size={16} aria-hidden/>18+ chat{mentionAlert?.channel==="adult"&&<i className="nav-dot"/>}</button>
+     {seat&&<button role="tab" aria-selected={chatTab==="table"} onClick={tableChat}>Table {seat.table}{tableUnread&&<i className="nav-dot"/>}</button>}
      <button role="tab" aria-selected={chatTab==="friends"} disabled={switching} onClick={()=>openFriends()}><UsersRound size={16} aria-hidden/>Friends {friendUnread&&chatTab!=="friends"&&<i className="nav-dot"/>}</button>
     </div>
-    {chatTab==="friends"?<Friends guest={guest} version={socialVersion} translation={translation} onBack={()=>setChatTab("public")} onChange={socialChanged} people={room?.people??[]} blocked={blocked} focus={focusContact} social={social}/>:<>
+    {chatTab==="table"&&seat&&cafe?<TableChat key={seat.token} seat={seat} table={cafe.tables[seat.table-1]} send={sendCafe} self={guest.id} translation={translation} profile={showGuest} connected={connected} flash={flash} manage={()=>setPanel({page:"tables",table:seat.table})}/>:chatTab==="friends"?<Friends profile={showGuest} guest={guest} version={socialVersion} translation={translation} onBack={()=>setChatTab("public")} onChange={socialChanged} people={room?.people??[]} blocked={blocked} focus={focusContact} social={social}/>:<>
     <div className="chat-title">
      <h2 className="sr-only">{channel==="general"?"General chat":"18+ chat"}</h2>
      <span className="live-count"><i className={connected ? "live-dot" : "live-dot offline"}/>{connected ? "Live" : status==="Connecting" ? "Joining…" : "Offline"}</span>
@@ -243,9 +363,10 @@ export function Lounge() {
       <MessageSquareHeart size={16} aria-hidden/> Feedback
      </button>
     </div>
+    {cafe?.match&&!room?.chess&&<button className="activity-invite" onClick={()=>sendCafe({type:"watch",game:cafe.match!.id,watching:true})}>{cafe.match.white} vs {cafe.match.black} · {cafe.match.watchers} watching · Watch live</button>}
     {room?.chess?.status==="waiting"&&!room.chess.me&&room.chess.white?.connected&&room.chess.white.name!=="Blocked guest"&&<button className="activity-invite" onClick={()=>navigateRoom("activities")}><span>♟ {room.chess.white.name} wants to play chess</span><strong>Join →</strong></button>}
     {mentionAlert?.channel===channel&&<button className="mention-alert" onClick={()=>{const el=document.getElementById("chat-"+mentionAlert.messageId);if(el){el.scrollIntoView({block:"nearest"});setMentionAlert(null);}}}>@ {mentionAlert.from} mentioned you{mentionAlert.count>1?` · ${mentionAlert.count} mentions`:""} ↓</button>}
-    <div className="message-scroll" role="log" aria-label="Chat history" aria-relevant="additions" ref={scroll} onScroll={()=>{const el=scroll.current;if(!el)return;nearBottom.current=el.scrollHeight-el.scrollTop-el.clientHeight<45;if(nearBottom.current)setUnread(0);}}>
+    <div className="message-scroll" role="log" aria-label="Chat history" aria-relevant="additions" ref={scroll} onScroll={()=>{const el=scroll.current;if(!el?.clientHeight)return;chatPosition.current=el.scrollTop;nearBottom.current=el.scrollHeight-el.scrollTop-el.clientHeight<45;if(nearBottom.current)setUnread(0);}}>
      {connected&&roomChannel===channel&&!visibleMessages.length&&<div className="chat-empty">
       <div className="empty-art" aria-hidden/>
       <h3>{room?.people.length===1?"First one here!":"The chat is quiet."}</h3>
@@ -261,9 +382,9 @@ export function Lounge() {
       return <Fragment key={m.id}>
       {newDay&&<div className="chat-day"><span>{day===new Date(now).toDateString()?"Today":date.toLocaleDateString([],{month:"short",day:"numeric",year:date.getFullYear()===new Date(now).getFullYear()?undefined:"numeric"})}</span></div>}
       <article id={"chat-"+m.id} className={"message"+(grouped?" grouped":"")+(own?" own-message":"")+(m.mentions?.includes(guest.id)?" mentioned-you":"")} aria-label={m.author.name+" at "+time}>
-       {grouped?<span className="message-avatar-gap" aria-hidden/>:<PixelAvatar avatar={m.author.avatar} size={32}/>}
+       {grouped?<span className="message-avatar-gap" aria-hidden/>:<button className="chat-avatar" aria-label={"View profile for "+m.author.name} onClick={()=>authorOptions(m.author)}><PixelAvatar avatar={m.author.avatar} size={32}/></button>}
        <div className="message-body">
-        {!grouped&&<div className="message-meta">{own?<strong>{m.author.name} <span className="you-label">· you</span></strong>:<button className="message-person" title="View friend options" aria-label={"Friend options for "+m.author.name} onClick={()=>openFriends(m.author)}>{m.author.name}</button>}<time dateTime={date.toISOString()}>{time}</time></div>}
+        {!grouped&&<div className="message-meta">{own?<strong>{m.author.name} <span className="you-label">· you</span></strong>:<button className="message-person" title="View friend options" aria-label={"Friend options for "+m.author.name} onClick={()=>authorOptions(m.author)}>{m.author.name}</button>}<time dateTime={date.toISOString()}>{time}</time></div>}
         {m.replyTo&&<button className="reply-preview quote-link" disabled={!quote} onClick={()=>document.getElementById("chat-"+m.replyTo)?.scrollIntoView({block:"nearest"})}>↳ {quote?quote.author.name+": "+quote.text.slice(0,90):"Earlier message"}</button>}
         <TranslatedText text={m.text} enabled={translation&&!own}/>
         {reactions.some(e=>m.reactions[e]?.length>0)&&<div className="message-actions">{reactions.filter(e=>m.reactions[e]?.length).map(e=><button key={e} aria-pressed={m.reactions[e].includes(guest.id)} onClick={()=>action(a=>socket.current!.emit("chat:react",{id:m.id,emoji:e},a))}>{e} {m.reactions[e].length}</button>)}</div>}

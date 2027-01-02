@@ -7,7 +7,7 @@ const GAME_MS = 10 * 60_000;
 const RECONNECT_MS = 60_000;
 const RESULT_MS = 30_000;
 
-type Player = { id:string; name:string; connected:boolean; disconnectedAt?:number };
+type Player = { share:boolean; id:string; name:string; connected:boolean; disconnectedAt?:number };
 type Game = {
   id:string; board:Chess; white:Player; black?:Player;
   waitingUntil:number; endsAt?:number; lastMove?:{from:string;to:string};
@@ -16,6 +16,7 @@ type Game = {
 
 /** A single optional chess table, independent of the room's group activity. */
 export class ChessTable {
+  private watchers=new Set<string>();
   private game:Game|null = null;
 
   opponent(id:string) {
@@ -26,16 +27,17 @@ export class ChessTable {
     return g.black ? null : g.white.id;
   }
 
-  join(guest:Pick<Guest,"id"|"name">, now:number, allowed:(other:string)=>boolean) {
+  join(guest:Pick<Guest,"id"|"name">, now:number, allowed:(other:string)=>boolean, share=false) {
     this.tick(now);
     let g=this.game;
     if(!g || g.result){
-      this.game={id:randomUUID(),board:new Chess(),white:{id:guest.id,name:guest.name,connected:true},waitingUntil:now+WAIT_MS};
+      this.watchers.clear();
+      this.game={id:randomUUID(),board:new Chess(),white:{id:guest.id,name:guest.name,connected:true,share},waitingUntil:now+WAIT_MS};
       return true;
     }
     if(g.white.id===guest.id || g.black?.id===guest.id){ this.reconnect(guest.id,now); return true; }
     if(g.black || !g.white.connected || !allowed(g.white.id))return false;
-    g.black={id:guest.id,name:guest.name,connected:true};
+    g.black={id:guest.id,name:guest.name,connected:true,share};
     g.endsAt=now+GAME_MS;
     return true;
   }
@@ -72,10 +74,13 @@ export class ChessTable {
 
   block(a:string,b:string,now:number) {
     const g=this.game;
+    if(g && (g.white.id===a||g.black?.id===a)) this.watchers.delete(b);
+    if(g && (g.white.id===b||g.black?.id===b)) this.watchers.delete(a);
     if(g&&!g.result&&g.black&&((g.white.id===a&&g.black.id===b)||(g.white.id===b&&g.black.id===a)))this.finish("Game ended.",now);
   }
 
   disconnect(id:string,now:number) {
+    this.watchers.delete(id);
     const g=this.game;
     if(!g || g.result)return;
     const p=g.white.id===id?g.white:g.black?.id===id?g.black:null;
@@ -111,11 +116,34 @@ export class ChessTable {
     return false;
   }
 
+  get active() { return !!this.game && !this.game.result; }
+  get waiting() { return this.game && !this.game.black ? this.game.id : null; }
+  get players() { const g=this.game; return g?.black ? [g.white.id,g.black.id] : []; }
+
+  listing(id:string,blocked:Set<string>){
+    const g=this.game;
+    if(!g?.black || !g.white.share || !g.black.share || g.result || !g.endsAt ||
+        this.players.some(p=>p===id||blocked.has(p)))return;
+    return {id:g.id,players:this.players,white:g.white.name,black:g.black.name,endsAt:g.endsAt,watchers:this.watchers.size};
+  }
+
+  watch(id:string,game:string,watching:boolean,blocked:Set<string>){
+    if(game!==this.game?.id)return false;
+    if(!watching) return this.watchers.delete(id);
+    if(!this.listing(id,blocked))return false;
+    this.watchers.add(id);
+    return true;
+  }
+
   view(id:string, blocked:Set<string>):ChessView|null {
     const g=this.game;if(!g)return null;
+    const mine=g.white.id===id||g.black?.id===id;
+    const shared=g.white.share&&g.black?.share;
+    if (!mine && (blocked.has(g.white.id) || (g.black && (!shared||blocked.has(g.black.id)||!this.watchers.has(id))))) return null;
+    const opponentId=mine?(g.white.id===id?g.black?.id:g.white.id):undefined;
     const player=(p:Player|undefined)=>p?{name:blocked.has(p.id)?"Blocked guest":p.name,connected:p.connected}:null;
     const offline=[g.white,g.black].filter((p):p is Player=>!!p&&!p.connected&&p.disconnectedAt!==undefined);
     const reconnectUntil=offline.length?Math.min(...offline.map(p=>p.disconnectedAt!+RECONNECT_MS)):undefined;
-    return {id:g.id,fen:g.board.fen(),status:g.result?"finished":g.black?"playing":"waiting",white:player(g.white),black:player(g.black),me:g.white.id===id?"w":g.black?.id===id?"b":null,turn:g.board.turn(),check:g.board.isCheck(),lastMove:g.lastMove,result:g.result,endsAt:g.endsAt,reconnectUntil};
+    return {opponentId,spectators:shared?this.watchers.size:undefined,id:g.id,fen:g.board.fen(),status:g.result?"finished":g.black?"playing":"waiting",white:player(g.white),black:player(g.black),me:g.white.id===id?"w":g.black?.id===id?"b":null,turn:g.board.turn(),check:g.board.isCheck(),lastMove:g.lastMove,result:g.result,endsAt:g.endsAt,reconnectUntil};
   }
 }

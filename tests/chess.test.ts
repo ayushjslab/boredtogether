@@ -5,7 +5,7 @@ import { ChessTable } from "../server/chess";
 
 const white={id:"white",name:"Willow"},black={id:"black",name:"Birch"};
 const allow=()=>true;
-const view=(t:ChessTable,id="observer")=>t.view(id,new Set())!;
+const view=(t:ChessTable,id="white")=>t.view(id,new Set())!;
 function play(t:ChessTable,id:string,from:string,to:string,now:number,promotion?:"q"|"r"|"b"|"n"){
  return t.move(id,{gameId:view(t).id,from,to,promotion},now);
 }

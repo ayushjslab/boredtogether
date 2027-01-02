@@ -196,13 +196,13 @@ export class LoungeRoom {
           const guest=await this.store.guest(id);
           if(!guest)return json({error:"Session required"},403);
           if(!room.available(id))return json({error:ROOM_FULL},503);
-          const blocks=await this.store.blocks(id);
+          const [blocks,blockedBy]=await Promise.all([this.store.blocks(id),this.store.blockedBy(id)]);
           await room.tick();
           if(!room.available(id))return json({error:ROOM_FULL},503);
           const pair=new WebSocketPair(),client=pair[0],server=pair[1];
           this.peers++;
           const peer=new WorkerPeer(server,()=>this.peerClosed());
-          room.connect(peer,guest,blocks);
+          room.connect(peer,guest,blocks,blockedBy);
           if(this.peers>0)this.startTimer(room);
           return new Response(null,{status:101,webSocket:client});
         }

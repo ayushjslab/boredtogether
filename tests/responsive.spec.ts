@@ -74,9 +74,9 @@ test("welcome, chat, lounge and chess fit portrait, landscape, tablet and deskto
     if (mobile) await page.locator(".mobile-room-nav button").first().click();
     await fits(page,["#chat-message",".chat-form .primary"],"Chat "+label);
     const nav = page.locator(mobile?".mobile-room-nav":".desktop-room-nav");
-    await nav.getByRole("button",{name:"Lounge"}).click();
+    await nav.getByRole("button",{name:mobile?"Café":"Lounge"}).click();
     await fits(page,[".cafe-scene",".scene-tools summary"],"Lounge "+label);
-    await nav.getByRole("button",{name:mobile?"Activities":"Chess"}).click();
+    await nav.getByRole("button",{name:"Chess"}).click();
     await fits(page,[".chess-board",".chess-actions .primary",".chess-clock"],"Chess "+label);
     await checkSquares(page);
   }
@@ -100,7 +100,7 @@ test("embedded browser toolbar shrinks the usable screen before and after entry"
     await expect.poll(()=>page.locator(".landing").evaluate(el=>el.getBoundingClientRect().height)).toBe(481);
     await join(page);
     await fits(page,["#chat-message",".mobile-room-nav"],"Embedded chat");
-    await page.getByRole("button",{name:"Activities",exact:true}).tap();
+    await page.getByRole("button",{name:"Chess",exact:true}).tap();
     await fits(page,[".chess-board",".chess-actions .primary",".mobile-room-nav"],"Embedded chess");
     await checkSquares(page);
     await page.evaluate(()=>{

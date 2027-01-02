@@ -1,3 +1,6 @@
+import {Community} from "./community";
+import { cafeSchema } from "../lib/cafe";
+import { CafeError, Tables } from "./tables";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { objects, threshold, utcDay, ROOM_FULL, type ChatChannel, type Guest, type Person, type Message, type RoomState, type ClientEvents, type ServerEvents, type ActivityType, type Ack } from "../lib/protocol";
@@ -28,7 +31,7 @@ const scheduledType = config.eventActivity || "great-divide";
 if (!Object.hasOwn(definitions, scheduledType)) throw new Error("Invalid EVENT_ACTIVITY");
 await store.archive(utcDay());
 let channelMessages:Record<ChatChannel,Message[]> = {general:await store.messages("general"),adult:await store.messages("adult")};
-let publicNotes = (await store.notes("approved")).map(({id,text})=>({id,text}));
+
 async function accountTime(id: string, m: Member, until: number) {
   let cursor=m.accounted;
   while (cursor < until) {
@@ -39,8 +42,37 @@ async function accountTime(id: string, m: Member, until: number) {
   }
   m.accounted=until;
 }
-type Member = { person: Person; socket: RoomPeer; channel:ChatChannel; seen: number; blocks: Set<string>; lastText: string; repeats: number; accounted: number };
+type Member = { person: Person; socket: RoomPeer; channel:ChatChannel; seen: number; blocks: Set<string>; blockedBy:Set<string>; lastText: string; repeats: number; accounted: number };
 const members = new Map<string, Member>();
+function blocked(a:string,b:string) {
+  return !!(members.get(a)?.blocks.has(b)||members.get(b)?.blocks.has(a)
+    ||members.get(a)?.blockedBy.has(b)||members.get(b)?.blockedBy.has(a));
+}
+const tables=new Tables(blocked);
+const community=new Community(store,blocked);
+await community.rollover(utcDay());
+await community.refreshNotes();
+const invites=new Map<string,{id:string;from:string;name:string;expires:number;share:boolean}>();
+function exclusions(id:string) {
+  const result=new Set(members.get(id)?.blocks);
+  for(const other of members.get(id)?.blockedBy??[])result.add(other);
+  for(const [other,m] of members) if(m.blocks.has(id))result.add(other);
+  return result;
+}
+function blockPair(id:string,other:string) {
+  members.get(other)?.blockedBy.add(id);
+  tables.block(id,other);
+  chess.block(id,other,Date.now());
+  if(invites.get(id)?.from===other)invites.delete(id);
+  if(invites.get(other)?.from===id)invites.delete(other);
+}
+async function joinChess(guest:Guest,share:boolean) {
+  const waiting=chess.waiting;
+  if(!chess.join(guest,Date.now(),other=>!blocked(guest.id,other),share))throw new CafeError("Chess seat unavailable");
+  invites.clear();
+  if(waiting&&chess.players.length===2) await community.recordGame(chess.players);
+
+}
 function nicknameFor(requested:string,id?:string) {
  const taken=[...members].filter(([other])=>other!==id).map(([,m])=>m.person.name);
  return availableNickname(requested,taken);
@@ -70,22 +102,28 @@ function publishState() {
 
   for (const [id, member] of members) {
     if (!member.socket.connected) continue;
-    const people=[...members.values()].map(m=>({...m.person,typing:m.channel===member.channel&&m.person.typing}));
+    const hidden=exclusions(id);
+    const people=[...members.values()].map(m=>({...m.person,...tables.position(m.person.id),typing:!hidden.has(m.person.id)&&m.channel===member.channel&&m.person.typing}));
     const recent=channelMessages[member.channel].filter(message=>message.created>now-86_400_000);
     const mentionable=[...members].filter(([other,m])=>ids.has(other)&&m.channel===member.channel&&!member.blocks.has(other)&&!m.blocks.has(id)).map(([,m])=>({id:m.person.id,name:m.person.name,avatar:m.person.avatar,mood:m.person.mood}));
+    const game=chess.view(id,hidden);
+    const invitation=invites.get(id);
+    const invite=invitation&&ids.has(invitation.from)&&!hidden.has(invitation.from)?
+      {id:invitation.id,from:invitation.from,name:invitation.name}:undefined;
     const state: RoomState = {
       capacity,
+      cafe:{now,...community.view(id,now),...tables.view(id),invite,occupied:chess.active&&!game,match:chess.listing(id,hidden)},
       environment: hour >= 7 && hour < 19 ? "day" : "night",
-      notes: publicNotes,
+      notes: community.legacy(),
       topics: ranked.filter(t => !t.author || !member.blocks.has(t.author)).map(t => ({ id: t.id, text: t.text, votes: t.votes.size, voted: t.votes.has(id) })),
       blocked: [...member.blocks],
       people,
       mentionable,
       channel:member.channel,
-      messages: member.blocks.size ? recent.filter(m => !member.blocks.has(m.author.id)) : recent,
+      messages: hidden.size ? recent.filter(m => !hidden.has(m.author.id)) : recent,
       bored: { votes: engine.voteCount(), required, voted: engine.voting(id), cooldownUntil: engine.cooldownUntil, preferred:engine.preference(id), preferences:engine.preferenceCounts() },
       activity: engine.view(id, now),
-      chess: chess.view(id,member.blocks),
+      chess: game,
       world: {...currentWorld,contributed:worldContributors.has(id)},
       nextEvent
     };
@@ -111,13 +149,17 @@ function broadcast() {
     publishState();
   }, 200);
 }
-function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
+function connect(socket: RoomPeer, guest: Guest, blocks: string[], blockedBy:string[]=[]) {
   const id = guest.id;
   const { country: _privateCountry, ...publicGuest } = guest;
-  const member: Member = { person:{...publicGuest,x:0.15+Math.random()*0.7,y:0.72+Math.random()*0.15,seat:null,typing:false}, socket, channel:"general", seen:Date.now(), blocks:new Set(blocks), lastText:"", repeats:0, accounted:Date.now() };
+  // Spread arrivals along the counter, above the table hit areas.
+  const positions=[.38,.62,.14,.86,.26,.74,.5];
+  const x=positions.find(x=>![...members.values()].some(m=>Math.abs(m.person.x-x)<.09))??.07+Math.random()*.86;
+  const member: Member = { person:{...publicGuest,x,y:.62,seat:null,typing:false}, socket, channel:"general", seen:Date.now(), blocks:new Set(blocks),blockedBy:new Set(blockedBy), lastText:"", repeats:0, accounted:Date.now() };
   if (members.size >= capacity && !members.has(id)) { socket.emit("room:notice", ROOM_FULL); socket.disconnect(true); return; }
   const previous = members.get(id);
   members.set(id,member);
+  tables.reconnect(id);
   chess.reconnect(id,Date.now());
   if (previous) {
     typingUntil.delete(id);
@@ -126,7 +168,9 @@ function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
   }
   void enqueue(async()=>{
     if(members.get(id)!==member)return;
-    await store.visit(id,utcDay()); broadcast();
+    await store.visit(id,utcDay());
+    await community.visit(id);
+    broadcast();
   }).catch(()=>{});
   function guarded<T>(key: string, max: number, ms: number, schema: z.ZodType<T>, payload: unknown, ack: Ack | undefined, fn: (data:T)=>Promise<void> | void) {
     if (typeof ack !== "function") return;
@@ -140,9 +184,41 @@ function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
         return ack({ok:false,error:"Session unavailable"});
       }
       try { await fn(parsed.data); ack({ok:true}); broadcast(); }
-      catch (e) { ack({ok:false,error:e instanceof Error && /^(Reply unavailable|Please avoid repeating messages|Message violates community rules|Message unavailable|Guest unavailable|Seat occupied|Interaction unavailable|Voting is unavailable right now|No activity to join|Action unavailable|Solo activity unavailable|Activity unavailable|Chess seat unavailable|Illegal move|Chess game unavailable|Please wait before mentioning someone again|You can mention up to 5 people per message|Confirm you are an adult to enter|Channel changed, please try again|You already contributed today or that square is occupied|Please keep topics safe and link-free|Topic already on the wall|The topic wall is full for now|Topic unavailable|Your username is permanent\.)$/.test(e.message) ? e.message : "Action failed"}); }
+      catch (e) { ack({ok:false,error:e instanceof CafeError || e instanceof Error && /^(Reply unavailable|Please avoid repeating messages|Message violates community rules|Message unavailable|Guest unavailable|Seat occupied|Interaction unavailable|Voting is unavailable right now|No activity to join|Action unavailable|Solo activity unavailable|Activity unavailable|Chess seat unavailable|Illegal move|Chess game unavailable|Please wait before mentioning someone again|You can mention up to 5 people per message|Confirm you are an adult to enter|Channel changed, please try again|You already contributed today or that square is occupied|Please keep topics safe and link-free|Topic already on the wall|The topic wall is full for now|Topic unavailable|Your username is permanent\.)$/.test(e.message) ? e.message : "Action failed"}); }
     }).catch(()=>ack({ok:false,error:"Action failed"}));
   }
+  socket.on("cafe:action",(payload,ack)=>guarded("cafe",30,10000,cafeSchema,payload,ack,async d=>{
+    const [max,ms]=d.type==="say"?[5,10000]:d.type==="post"?[4,3600000]:d.type==="cat"?[1,6000]:
+      ["flag","report","challenge","favorite","reset"].includes(d.type)?[5,60000]:[10,10000];
+    if (!rate.allow(id+":cafe:"+d.type,max,ms)) throw new CafeError("Slow down a little");
+    switch(d.type) {
+      case "play":
+        if(chess.waiting!==d.waiting||chess.players.includes(id)&&chess.active) throw new CafeError("Chess seat unavailable");
+        return joinChess(member.person,d.share);
+      case "watch":
+        if(!chess.watch(id,d.game,d.watching,exclusions(id)))throw new CafeError("Game unavailable");
+        return;
+      case "challenge":
+        if(d.target===id||!active().has(d.target)||blocked(id,d.target)||chess.active||invites.has(d.target)
+            ||[...invites.values()].some(i=>i.from===id))throw new CafeError("Challenge unavailable");
+        invites.set(d.target,{id:randomUUID(),from:id,name:member.person.name,share:d.share,expires:Date.now()+60_000});
+        return;
+      case "respond": {
+        const invite=invites.get(id);
+        if(!invite||invite.id!==d.invite)throw new CafeError("Invitation expired");
+        invites.delete(id);
+        if(!d.accept)return;
+        const other=members.get(invite.from);
+        if(!other||!active().has(invite.from)||blocked(id,invite.from)||chess.active||invite.expires<=Date.now()||await store.banned(invite.from)
+          ||members.get(id)!==member||members.get(invite.from)!==other) throw new CafeError("Invitation expired");
+        await joinChess(other.person,invite.share);
+        return joinChess(member.person,d.share);
+      }
+      case "sit": case "stand": case "say": case "configure": case "flag":
+        return tables.act(member.person,d,store);
+      default: return community.act(member.person,d);
+    }
+  }));
   socket.on("feedback:submit",(text,ack)=>guarded("feedback",3,86400000,z.string().trim().min(5).max(500),text,ack,async t=>{
     await store.addFeedback({id:randomUUID(),text:t,created:Date.now()});
   }));
@@ -170,7 +246,7 @@ function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
   socket.on("chat:send",(data,ack)=>guarded("chat",5,10000,messageSchema,data,ack,async d=>{
     if((d.channel??"general")!==member.channel)throw new Error("Channel changed, please try again");
     const messages=channelMessages[member.channel];
-    if (d.replyTo && !messages.some(m=>m.id===d.replyTo && !member.blocks.has(m.author.id))) throw new Error("Reply unavailable");
+    if (d.replyTo && !messages.some(m=>m.id===d.replyTo && !blocked(id,m.author.id))) throw new Error("Reply unavailable");
     const online=active();
     const candidates=[...members].filter(([other,m])=>online.has(other)&&m.channel===member.channel).map(([other,m])=>({id:other,name:m.person.name}));
     const mentions=findMentionedGuests(d.text,candidates,d.mentionIds).filter(target=>target!==id&&!member.blocks.has(target)&&!members.get(target)?.blocks.has(id));
@@ -187,7 +263,7 @@ function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
   }));
   socket.on("chat:react",(data,ack)=>guarded("react",12,10000,z.object({id:idSchema,emoji:reactionSchema}),data,ack,async d=>{
     const messages=channelMessages[member.channel];
-    const m = messages.find(m=>m.id===d.id && !member.blocks.has(m.author.id)); if (!m) throw new Error("Message unavailable");
+    const m = messages.find(m=>m.id===d.id && !blocked(id,m.author.id)); if (!m) throw new Error("Message unavailable");
     const copy = structuredClone(m), list = copy.reactions[d.emoji] || [];
     copy.reactions[d.emoji] = list.includes(id) ? list.filter(v=>v!==id) : [...list,id];
     await store.react(copy); channelMessages[member.channel] = messages.map(v=>v.id===copy.id ? copy : v);
@@ -200,19 +276,20 @@ function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
   socket.on("user:block",(target,ack)=>guarded("block",10,60000,idSchema,target,ack,async t=>{
     if (t===id || !await store.guest(t)) throw new Error("Guest unavailable");
     await store.block(id,t); member.blocks.add(t); const [a,b]=id<t?[id,t]:[t,id]; await store.deleteEdge(a,b); notifySocial([id,t]);
-    chess.block(id,t,Date.now());
+    blockPair(id,t);
   }));
   socket.on("user:unblock",(target,ack)=>guarded("block",10,60000,idSchema,target,ack,async t=>{
-    await store.unblock(id,t); member.blocks.delete(t); notifySocial([id,t]);
+    await store.unblock(id,t); member.blocks.delete(t); members.get(t)?.blockedBy.delete(id); notifySocial([id,t]);
   }));
   socket.on("report:send",(data,ack)=>guarded("report",5,60000,z.object({id:idSchema,reason:z.string().trim().min(3).max(300)}),data,ack,async d=>{
-    const m = channelMessages[member.channel].find(m=>m.id===d.id && !member.blocks.has(m.author.id));
+    const m = channelMessages[member.channel].find(m=>m.id===d.id && !blocked(id,m.author.id));
     if (!m || m.author.id===id) throw new Error("Message unavailable");
     await store.report({id:randomUUID(),reporter:id,target:m.author.id,messageId:m.id,reason:d.reason,evidence:m,created:Date.now(),status:"open"});
   }));
   socket.on("avatar:move",(data,ack)=>guarded("move",12,1000,moveSchema,data,ack,d=>{
+    if (tables.at(id)) throw new CafeError("Leave your table to move around.");
     if (d.seat != null && [...members].some(([other,m])=>other!==id && m.person.seat===d.seat)) throw new Error("Seat occupied");
-    if (d.seat != null) { member.person.seat=d.seat; member.person.x=0.13+d.seat*0.145; member.person.y=0.64; }
+    if (d.seat != null) { member.person.seat=d.seat; member.person.x=0.204+d.seat*0.12; member.person.y=0.57; }
     else { member.person.x=d.x; member.person.y=d.y; member.person.seat=null; }
   }));
   socket.on("avatar:update",(data,ack)=>guarded("profile",5,60000,profileSchema,data,ack,async d=>{
@@ -222,7 +299,7 @@ function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
     await store.visit(id,utcDay());
   }));
   socket.on("avatar:gesture",(data,ack)=>guarded("gesture",5,10000,z.object({emoji:reactionSchema,target:idSchema.optional()}),data,ack,d=>{
-    if (d.target && (member.blocks.has(d.target) || members.get(d.target)?.blocks.has(id))) throw new Error("Interaction unavailable");
+    if (d.target && (!members.has(d.target)||blocked(id,d.target))) throw new Error("Interaction unavailable");
     const event = {from:id,...d};
     if (d.target) { members.get(d.target)?.socket.emit("avatar:gesture",event); socket.emit("avatar:gesture",event); }
     else for (const [other,m] of members) if (!m.blocks.has(id) && !member.blocks.has(other)) m.socket.emit("avatar:gesture",event);
@@ -251,7 +328,7 @@ function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
     });
   });
   socket.on("chess:join",ack=>guarded("chess-join",6,10000,z.undefined(),undefined,ack,()=>{
-    if(!chess.join(member.person,Date.now(),other=>!member.blocks.has(other)&&!members.get(other)?.blocks.has(id)))throw new Error("Chess seat unavailable");
+    return joinChess(member.person,false);
   }));
   socket.on("chess:leave",ack=>guarded("chess-leave",6,10000,z.undefined(),undefined,ack,()=>{
     if(!chess.leave(id,Date.now()))throw new Error("Chess game unavailable");
@@ -275,8 +352,9 @@ function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
     members.delete(id);
     typingUntil.delete(id);
     engine.leave(id);
+    tables.disconnect(id);
     chess.disconnect(id,disconnectedAt);
-    void enqueue(() => accountTime(id, member, disconnectedAt)).catch(() => {});
+    void enqueue(() => {if(!members.has(id))community.disconnect(id);return accountTime(id, member, disconnectedAt);}).catch(() => {});
     broadcast();
   });
 }
@@ -285,6 +363,9 @@ let day = utcDay(), hour = new Date().getUTCHours(), lastMaintenance = 0, schedu
 function tick() {
   return enqueue(async()=>{
     const now=Date.now(); let changed=false;
+    for(const [target,i] of invites)if(now>=i.expires){invites.delete(target);changed=true;}
+    if(community.tick(now))changed=true;
+    if(tables.tick(now))changed=true;
     if(chess.tick(now))changed=true;
     if (new Date(now).getUTCHours()!==hour) { hour=new Date(now).getUTCHours(); changed=true; }
     for (const [id,m] of members) {
@@ -304,7 +385,13 @@ function tick() {
       if (active().size>=2) engine.start(scheduledType as ActivityType,now);
       scheduled=nextScheduled(now); changed=true;
     }
-    if (utcDay(now)!==day) { day=utcDay(now); await store.archive(day); await refreshWorld(day); publicNotes=(await store.notes("approved")).map(({id,text})=>({id,text})); changed=true; }
+    if (utcDay(now)!==day) {
+      const today=utcDay(now);
+      await store.archive(today); await refreshWorld(today);
+      await community.rollover(today);
+      for(const id of members.keys())await community.visit(id);
+      day=today;changed=true;
+    }
     if (now-lastMaintenance>3600000) {
       await store.prune(); channelMessages={general:await store.messages("general"),adult:await store.messages("adult")}; rate.prune(); lastMaintenance=now;
     }
@@ -315,13 +402,26 @@ function tick() {
 function notifySocial(ids:string[]) {for(const id of new Set(ids))members.get(id)?.socket.emit("social:changed");}
 return {
   active, connect, tick, enqueue, nicknameFor, notifySocial,
-  async refreshBlocks(id:string) {const m=members.get(id);if(m){m.blocks=new Set(await store.blocks(id));const opponent=chess.opponent(id);if(opponent&&m.blocks.has(opponent))chess.block(id,opponent,Date.now());broadcast();}},
+  async refreshBlocks(id:string) {
+    const blocks=new Set(await store.blocks(id));
+    const m=members.get(id);
+    if(m)m.blocks=blocks;
+    for(const [other,guest] of members)if(!blocks.has(other))guest.blockedBy.delete(id);
+    for(const t of blocks)blockPair(id,t);
+    broadcast();
+  },
   memberCount: () => members.size,
   available: (id?: string | null) => members.size < capacity || (!!id && members.has(id)),
   hasMember: (id: string) => members.has(id),
-  disconnect: (id: string) => members.get(id)?.socket.disconnect(true),
-  async removeMessage(id:string) { await store.removeMessage(id); channelMessages.general=channelMessages.general.filter(m=>m.id!==id);channelMessages.adult=channelMessages.adult.filter(m=>m.id!==id);broadcast(); },
-  async refreshNotes() { publicNotes=(await store.notes("approved")).map(({id,text})=>({id,text})); broadcast(); },
+  disconnect: (id:string) => {
+    tables.leave(id);
+    invites.delete(id);
+    for(const [target,i] of invites)if(i.from===id)invites.delete(target);
+    members.get(id)?.socket.disconnect(true);
+    broadcast();
+  },
+  async removeMessage(id:string) { await store.removeMessage(id); tables.remove(id); channelMessages.general=channelMessages.general.filter(m=>m.id!==id);channelMessages.adult=channelMessages.adult.filter(m=>m.id!==id);broadcast(); },
+  async refreshNotes() { await community.refreshNotes(); broadcast(); },
   async shutdown() { await enqueue(async()=>{for(const [id,m] of members) await accountTime(id,m,Date.now());}); }
 };
 }
