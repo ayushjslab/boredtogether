@@ -13,7 +13,8 @@ export const reactions = ["👋", "❤️", "😂", "👏", "✨"] as const;
 export type Reaction = typeof reactions[number];
 export type Guest = { id: string; name: string; avatar: Avatar; mood: string; country?: string };
 export type Person = Guest & { x: number; y: number; seat: number | null; typing: boolean };
-export type Message = { id: string; author: Guest; text: string; created: number; replyTo: string | null; reactions: Record<string, string[]> };
+export type ChatChannel = "general" | "adult";
+export type Message = { id: string; author: Guest; text: string; created: number; replyTo: string | null; reactions: Record<string, string[]>; mentions?: string[]; channel?:ChatChannel };
 export type Placement = { x: number; y: number; type: WorldObject };
 export type World = { date: string; placements: Placement[]; contributed?: boolean };
 export type MiniGameType = "memory-garden" | "signal-hunt" | "cafe-quiz";
@@ -39,14 +40,15 @@ export type ChessView = {
   endsAt?: number;
   reconnectUntil?: number;
 };
-export type RoomState = { capacity: number; environment: "day" | "night"; notes: {id:string;text:string}[]; topics: Topic[]; blocked: string[]; people: Person[]; messages: Message[]; bored: { votes: number; required: number; voted: boolean; cooldownUntil: number; preferred?: ActivityType; preferences?: Partial<Record<ActivityType,number>> }; activity: Activity | null; chess: ChessView | null; world: World; nextEvent: number | null };
+export type RoomState = { capacity: number; environment: "day" | "night"; notes: {id:string;text:string}[]; topics: Topic[]; blocked: string[]; people: Person[]; mentionable:Guest[]; channel:ChatChannel; messages: Message[]; bored: { votes: number; required: number; voted: boolean; cooldownUntil: number; preferred?: ActivityType; preferences?: Partial<Record<ActivityType,number>> }; activity: Activity | null; chess: ChessView | null; world: World; nextEvent: number | null };
 export type Ack = (result: { ok: boolean; error?: string }) => void;
 export interface ClientEvents {
   "feedback:submit": (text: string, ack: Ack) => void;
   "note:submit": (text: string, ack: Ack) => void;
   "topic:submit": (text: string, ack: Ack) => void;
   "topic:vote": (id: string, ack: Ack) => void;
-  "chat:send": (data: { text: string; replyTo?: string }, ack: Ack) => void;
+  "chat:switch": (data:{channel:ChatChannel;adultConsent?:boolean},ack:Ack)=>void;
+  "chat:send": (data: { text: string; channel?:ChatChannel; replyTo?: string; mentionIds?:string[] }, ack: Ack) => void;
   "chat:react": (data: { id: string; emoji: Reaction }, ack: Ack) => void;
   "chat:typing": (typing: boolean) => void;
   "user:block": (id: string, ack: Ack) => void;
@@ -67,6 +69,7 @@ export interface ClientEvents {
   "world:contribute": (data: Placement, ack: Ack) => void;
 }
 export interface ServerEvents {
+  "chat:mention": (data:{messageId:string;from:string;channel:ChatChannel}) => void;
   "social:changed": () => void;
   "room:state": (state: RoomState) => void;
   "room:notice": (text: string) => void;

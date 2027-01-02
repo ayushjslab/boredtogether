@@ -1,6 +1,6 @@
 # Bored Together
 
-What if being bored was multiplayer? A guest-first, real-time café lounge with public chat, shared activities and a daily world.
+What if being bored was multiplayer? A guest-first, real-time café lounge with public chats and chess.
 
 ## Run locally
 
@@ -18,11 +18,9 @@ Open http://localhost:3000 in two independent browser profiles. With no database
 
 - Responsive, original pixel café with movement, seats, avatars, moods and gestures.
 - Optional public display-name selection during onboarding, anonymous random names by default, case-insensitive uniqueness among connected guests, and editable guest profiles.
-- Signed guest sessions with self-declared 18+ consent, public chat, replies, reactions, mentions, typing indicators, reversible blocking and reporting.
-- Server-controlled boredom voting, expiry, disconnect handling, cooldown and five optional activities.
-- Daily shared world with one contribution per guest per UTC day, archived SVGs and a gallery.
+- Signed guest sessions with self-declared 18+ consent, separate General and opt-in 18+ chats, replies, reactions, in-app mentions, typing indicators, blocking and reporting.
+- A shared two-player chess table with spectators and server-validated moves.
 - Draft-only conversation starters for quiet rooms. No automated participants, artificial messages, or AI chat.
-- Topic wall, moderated guestbook, optional recurring event, aggregate daily summary and shareable summary card.
 - Operator moderation and live message removal at `/admin`, privacy and community guidelines.
 - PostgreSQL migrations, Docker deployment, tests and operational documentation.
 
@@ -85,11 +83,6 @@ The app uses a custom Node HTTP server. Do not deploy this unchanged as a standa
 
 Guests keep their chosen name after joining. Tap a username, use the chat menu or roster, or add someone from the Friends panel; the other guest must accept. Private encryption initializes automatically. A non-exportable device signing key restores the same guest identity when only the signed cookie is lost. Private conversations are encrypted client-side and require no external service. Browser-native translations target each visitor's device language when available; users can view originals or turn translation off. Guest identity and private keys live in the original browser, and recovery after clearing all browser data or on another device is not yet supported. Cloudflare SQLite creates the new tables automatically; PostgreSQL deployments must run `npm run migrate` to apply `003_social.sql` and `004_device_keys.sql`. See [security and moderation](docs/security.md) for threat-model and retention details.
 
-### Miniature worlds and activities
+### Chess and past activities
 
-The daily world rotates between four deterministic landscape palettes at midnight UTC. Choose from twelve original pixel-art objects, preview an empty plot, then confirm. A guest still has one daily contribution; the server returns only that guest's contribution status, never the contributor IDs. Old saved placements stay compatible. Daily artwork and finished collective creations can be exported as SVG.
-
-Collective World allows three placements per guest (eight in solo mode); the existing server-side occupancy and participation limits apply. The room can finish it by filling all 60 plots. Finished creations remain visible for 30 seconds before cooldown. Crowd Control has three solvable maps: jump over the crate, interact with the key, then interact with the gate. Each five-second round tallies the room's votes; ties are randomly resolved and an abstention leaves Pip stationary. Mystery Button samples three distinct effects and does not trigger an effect when nobody votes. Room vs Mystery and Great Divide rotate through curated prompts without repeating within the running room process's current deck.
-
-### Game shelf
-Discover eight activities from the lounge: five original collective activities plus Memory Garden, Firefly Hunt, and Café Brainbreak. Choose a solo game when alone, or vote for a particular game with others. Chat remains open during play. Each added game is server-authoritative; secret answers and board state remain private until revealed.
+Chess is currently the only activity. It uses one shared two-player table; others can watch. A game has a ten-minute limit and resets on server restart. Earlier activities are hidden and disabled; their stored historical data remains intact. See [activities](docs/activities.md).
