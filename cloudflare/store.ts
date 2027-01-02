@@ -1,5 +1,5 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
-import type { Guest, Message, Placement, World } from "../lib/protocol";
+import type { ChatChannel, Guest, Message, Placement, World } from "../lib/protocol";
 import { PRIVATE_RETENTION, type SocialEdge, type PrivateMessage } from "../lib/social";
 import type { Store, Report, Note, Feedback } from "../server/store";
 
@@ -27,6 +27,9 @@ export class SqliteStore implements Store {
     CREATE TABLE IF NOT EXISTS private_messages (id TEXT PRIMARY KEY,sender TEXT NOT NULL,recipient TEXT NOT NULL,created INTEGER NOT NULL,body TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS private_messages_pair ON private_messages(sender,recipient,created);
     CREATE INDEX IF NOT EXISTS private_messages_created ON private_messages(created);`);
+    const columns=sql.exec("PRAGMA table_info(messages)").toArray() as unknown as {name:string}[];
+    if(!columns.some(c=>c.name==="channel"))sql.exec("ALTER TABLE messages ADD COLUMN channel TEXT NOT NULL DEFAULT 'general'");
+    sql.exec("CREATE INDEX IF NOT EXISTS messages_channel_created ON messages(channel,created)");
   }
   private records<T>(query: string,...args: (string|number|null)[]): T[] {
     return this.sql.exec(query,...args).toArray() as unknown as T[];
@@ -55,8 +58,8 @@ export class SqliteStore implements Store {
   async block(id:string,target:string) { this.sql.exec("INSERT OR IGNORE INTO blocks VALUES(?,?)",id,target); }
   async unblock(id:string,target:string) { this.sql.exec("DELETE FROM blocks WHERE guest_id=? AND target_id=?",id,target); }
   async blocks(id:string) { return this.records<{target_id:string}>("SELECT target_id FROM blocks WHERE guest_id=?",id).map(r=>r.target_id); }
-  async messages() { return this.rows<Message>("SELECT body FROM messages WHERE created>? ORDER BY created DESC LIMIT 100",Date.now()-86400000).reverse(); }
-  async message(m:Message) { this.sql.exec("INSERT INTO messages VALUES(?,?,?)",m.id,m.created,JSON.stringify(m)); }
+  async messages(channel?:ChatChannel) { return this.rows<Message>("SELECT body FROM messages WHERE created>? AND (? IS NULL OR channel=?) ORDER BY created DESC LIMIT 100",Date.now()-86400000,channel??null,channel??null).reverse(); }
+  async message(m:Message) { this.sql.exec("INSERT INTO messages(id,created,body,channel) VALUES(?,?,?,?)",m.id,m.created,JSON.stringify(m),m.channel??"general"); }
   async removeMessage(id:string) { this.sql.exec("DELETE FROM messages WHERE id=?",id); }
   async react(m:Message) { this.sql.exec("UPDATE messages SET body=? WHERE id=?",JSON.stringify(m),m.id); }
   async addFeedback(f:Feedback) { this.sql.exec("INSERT INTO feedback VALUES(?,?,?)",f.id,f.created,f.text); }

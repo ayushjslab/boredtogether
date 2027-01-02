@@ -15,6 +15,10 @@ test("PostgreSQL persistence on a disposable migrated database",{skip:!process.e
   const m:Message={id:randomUUID(),author:g,text:"Database smoke test",created:Date.now(),replyTo:null,reactions:{}};
   await s.message(m);m.reactions["👋"]=[other.id];await s.react(m);
   assert.deepEqual((await s.messages()).find(v=>v.id===m.id)?.reactions,m.reactions);
+  const adult:Message={id:randomUUID(),author:g,text:"Separate channel test",channel:"adult",mentions:[other.id],created:Date.now(),replyTo:null,reactions:{}};
+  await s.message(adult);
+  assert.ok(!(await s.messages("general")).some(v=>v.id===adult.id));
+  assert.deepEqual((await s.messages("adult")).find(v=>v.id===adult.id)?.mentions,[other.id]);
   await s.block(g.id,other.id);assert.ok((await s.blocks(g.id)).includes(other.id));
   assert.ok(await s.place(day,g.id,{x:9,y:5,type:"tree"}));
   assert.equal(await s.place(day,g.id,{x:8,y:5,type:"house"}),false);

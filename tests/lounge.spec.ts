@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-test("desktop and mobile guests share chat, votes and daily world",async({browser})=>{
+test("desktop and mobile guests share chat and see only chess",async({browser})=>{
  const desktop=await browser.newContext({viewport:{width:1440,height:900}});
  const mobile=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
  const a=await desktop.newPage(),b=await mobile.newPage();
@@ -25,30 +25,16 @@ test("desktop and mobile guests share chat, votes and daily world",async({browse
   }
   await a.setViewportSize({width:1440,height:900});
 
-  await a.getByRole("textbox",{name:"Chat message"}).fill("Hello from desktop");
+  await a.getByRole("combobox",{name:"Chat message"}).fill("Hello from desktop");
   await a.getByRole("button",{name:"Send",exact:true}).click();
   await expect(b.getByText("Hello from desktop")).toBeVisible();
-  await a.getByRole("textbox",{name:"Chat message"}).fill("A second message");
+  await a.getByRole("combobox",{name:"Chat message"}).fill("A second message");
   await a.getByRole("button",{name:"Send",exact:true}).click();
   await expect(b.locator("article.grouped").filter({hasText:"A second message"})).toBeVisible();
-  await a.getByRole("button",{name:"Vote for Memory Garden"}).click();
   await b.getByRole("navigation",{name:"Room navigation"}).getByRole("button",{name:"Activities"}).click();
-  await b.getByRole("button",{name:"Vote for Memory Garden"}).click();
-  await expect(a.getByRole("heading",{name:"Memory Garden"})).toBeVisible();
-  await a.getByRole("button",{name:"Join activity"}).click();
-  await b.getByRole("button",{name:"Join activity"}).click();
-  await a.getByRole("button",{name:"Flip card 1",exact:true}).click();
-  await expect(b.locator(".memory-card").first()).toHaveClass(/flipped/);
-  expect(await b.locator(".memory-card").first().getAttribute("aria-label")).toBe(await a.locator(".memory-card").first().getAttribute("aria-label"));
-  await expect(b.locator(".memory-card")).toHaveCount(12);
-  await b.getByRole("tab",{name:"Daily world"}).click();
-  await b.getByRole("button",{name:"Place tree at row 1, column 1",exact:true}).click();
-  await expect(b.getByRole("button",{name:"Place piece",exact:true})).toBeEnabled();
-  await b.getByRole("button",{name:"Place piece",exact:true}).click();
-  await expect(b.getByText("You're part of today's world!",{exact:true})).toBeVisible();
-  await expect(b.getByRole("link",{name:/Save world artwork/})).toBeVisible();
-  await a.getByRole("tab",{name:"Daily world"}).click();
-  await expect(a.getByRole("button",{name:"Place tree at row 1, column 1",exact:true})).toBeDisabled();
+  await expect(b.getByRole("heading",{name:"Chess",exact:true})).toBeVisible();
+  await expect(b.getByRole("tab",{name:"Daily world"})).toHaveCount(0);
+  await expect(b.getByRole("button",{name:/Memory Garden/})).toHaveCount(0);
   const widths=await b.evaluate(()=>({scroll:document.documentElement.scrollWidth,viewport:window.innerWidth}));
   expect(widths.scroll).toBeLessThanOrEqual(widths.viewport);
   await b.reload();await expect(b.getByText("Hello from desktop")).toBeVisible();
@@ -70,7 +56,7 @@ test("a delayed chat confirmation preserves a new draft and prevents duplicate s
   await page.getByLabel(/I accept the/).check();
   await page.getByRole("dialog").getByRole("button",{name:"Enter the lounge"}).click();
   await expect(page.getByText("Live",{exact:true})).toBeVisible();
-  const input = page.getByRole("textbox",{name:"Chat message"});
+  const input = page.getByRole("combobox",{name:"Chat message"});
   await input.fill("First draft");
   await input.press("Enter");
   await expect(page.getByText("First draft",{exact:true})).toBeVisible();
@@ -92,7 +78,7 @@ test("a second tab pauses the first, with manual reconnect and draft recovery", 
   await page.getByLabel(/I accept the/).check();
   await page.getByRole("dialog").getByRole("button",{name:"Enter the lounge"}).click();
   await expect(page.getByText("Live",{exact:true})).toBeVisible();
-  const input = page.getByRole("textbox",{name:"Chat message"});
+  const input = page.getByRole("combobox",{name:"Chat message"});
   await input.fill("Saved in this tab");
   const second = await context.newPage();
   await second.goto("/lounge");
@@ -113,8 +99,7 @@ test("mobile gallery recovers from failed and malformed responses without losing
   await page.route("**/api/stats", route => unavailable
     ? route.fulfill({json: {visitors: 1}})
     : route.fulfill({json: {visitors: 6, contributions: 3, activities: 1, seconds: 600, countries: []}}));
-  await page.goto("/");
-  await page.getByRole("link", {name: "World gallery"}).click();
+  await page.goto("/gallery");
   await expect(page.getByRole("button", {name: "Retry summary"})).toBeVisible({timeout: 15000});
   await expect(page.getByRole("button", {name: "Try again"})).toBeVisible();
   unavailable = false;
@@ -133,20 +118,19 @@ test("phone navigation keeps chat, invite, and activities usable without overflo
   await page.getByLabel("I am 18 or older.").check();
   await page.getByLabel(/I accept the/).check();
   await page.getByRole("dialog").getByRole("button",{name:"Enter the lounge"}).click();
-  await expect(page.getByRole("textbox",{name:"Chat message"})).toBeVisible();
+  await expect(page.getByRole("combobox",{name:"Chat message"})).toBeVisible();
   await expect(page.getByText("Live",{exact:true})).toBeVisible();
   const nav=page.getByRole("navigation",{name:"Room navigation"});
   await expect(nav.getByRole("button",{name:"Chat"})).toHaveAttribute("aria-pressed","true");
-  await page.getByRole("textbox",{name:"Chat message"}).fill("My unsent mobile draft");
+  await page.getByRole("combobox",{name:"Chat message"}).fill("My unsent mobile draft");
   await nav.getByRole("button",{name:"Lounge"}).click();
   await expect(page.getByRole("img",{name:/pixel art café/})).toBeVisible();
   await nav.getByRole("button",{name:"Activities"}).click();
-  await expect(page.getByRole("heading",{name:"I'm bored"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Chess",exact:true})).toBeVisible();
+  await expect(page.getByRole("tab",{name:"Daily world"})).toHaveCount(0);
   await expect(page.getByRole("link",{name:/Neal|Zooniverse/i})).toHaveCount(0);
-  await page.getByRole("tab",{name:"Daily world"}).click();
-  await expect(page.getByRole("heading",{name:"Build today's world"})).toBeVisible();
   await nav.getByRole("button",{name:"Chat"}).click();
-  await expect(page.getByRole("textbox",{name:"Chat message"})).toHaveValue("My unsent mobile draft");
+  await expect(page.getByRole("combobox",{name:"Chat message"})).toHaveValue("My unsent mobile draft");
   await page.setViewportSize({width:320,height:380});
   await expect(page.locator(".lounge-shell")).toHaveAttribute("data-compact","true");
   await expect(page.getByRole("button",{name:"Send",exact:true})).toBeInViewport();
@@ -167,7 +151,7 @@ test("returning guests re-enter directly and can report, block and unblock from 
    await p.getByRole("button",{name:"Enter the lounge"}).click();
    await expect(p.getByText("Live",{exact:true})).toBeVisible();
   }
-  await a.getByRole("textbox",{name:"Chat message"}).fill("A message for the moderation flow");
+  await a.getByRole("combobox",{name:"Chat message"}).fill("A message for the moderation flow");
   await a.getByRole("button",{name:"Send",exact:true}).click();
   const message=b.locator("article").filter({hasText:"A message for the moderation flow"});
   await expect(message).toBeVisible();
@@ -205,13 +189,13 @@ test("quiet rooms contain only real public chat and preserve the guest draft",as
  }
  try {
   await enter(a);await expect(a.getByText("1 / 40 here")).toBeVisible();
-  await a.getByRole("textbox",{name:"Chat message"}).fill("A public draft, not sent");
-  await expect(a.getByRole("region",{name:"Public chat"})).toBeVisible();
+  await a.getByRole("combobox",{name:"Chat message"}).fill("A public draft, not sent");
+  await expect(a.getByRole("region",{name:"General chat"})).toBeVisible();
   await expect(a.getByRole("button",{name:/Chat with Miso/})).toHaveCount(0);
   await enter(b);
   await expect(a.getByText("2 / 40 here")).toBeVisible();
   await expect(b.getByRole("log",{name:"Chat history"})).not.toContainText("A public draft, not sent");
-  await expect(a.getByRole("textbox",{name:"Chat message"})).toHaveValue("A public draft, not sent");
+  await expect(a.getByRole("combobox",{name:"Chat message"})).toHaveValue("A public draft, not sent");
   await a.getByRole("button",{name:"Send",exact:true}).click();
   await expect(b.getByText("A public draft, not sent",{exact:true})).toBeVisible();
   expect(await a.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
@@ -272,7 +256,7 @@ test("Android keyboard viewport keeps chat composer at visible bottom",async({br
  const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true});const page=await context.newPage();
  try{
   await page.goto("/lounge");await page.getByLabel("I am 18 or older.").check();await page.getByLabel(/I accept the/).check();await page.getByRole("dialog").getByRole("button",{name:"Enter the lounge"}).click();await expect(page.getByText("Live",{exact:true})).toBeVisible();
-  const input=page.getByRole("textbox",{name:"Chat message"});await input.focus();await input.fill("typing on Android");
+  const input=page.getByRole("combobox",{name:"Chat message"});await input.focus();await input.fill("typing on Android");
   // Mimic a keyboard that reduces the layout viewport.
   await page.setViewportSize({width:390,height:385});await expect(page.locator(".lounge-shell")).toHaveAttribute("data-keyboard","open");
   const check=async()=>page.evaluate(()=>{const composer=document.querySelector(".chat-form .compose")!.getBoundingClientRect();const history=document.querySelector(".message-scroll")!.getBoundingClientRect();const vv=window.visualViewport!;const bottom=vv.offsetTop+vv.height;return {bottomGap:bottom-composer.bottom,top:composer.top-vv.offsetTop,history:history.height,overflow:document.documentElement.scrollWidth>window.innerWidth};});
@@ -291,7 +275,7 @@ test("embedded Android browser restores chat after stale keyboard viewport and k
  const context=await browser.newContext({viewport:{width:390,height:740},hasTouch:true,isMobile:true});const page=await context.newPage();
  try{
   await page.goto("/lounge");await page.getByLabel("I am 18 or older.").check();await page.getByLabel(/I accept the/).check();await page.getByRole("dialog").getByRole("button",{name:"Enter the lounge"}).click();await expect(page.getByText("Live",{exact:true})).toBeVisible();
-  const input=page.getByRole("textbox",{name:"Chat message"});
+  const input=page.getByRole("combobox",{name:"Chat message"});
   const check=()=>page.evaluate(()=>{
    const rect=document.querySelector<HTMLInputElement>("#chat-message")!.getBoundingClientRect();
    const history=document.querySelector(".message-scroll")!.getBoundingClientRect();
@@ -316,7 +300,7 @@ test("embedded Android browser restores chat after stale keyboard viewport and k
   }
   await input.press("Enter");await expect(page.getByText("Draft survives the keyboard",{exact:true})).toBeVisible();
   await page.getByRole("tab",{name:"Friends"}).click();await expect(page.getByRole("heading",{name:"Friends",exact:true})).toBeVisible();await expect(page.getByText(/Private encryption ready/)).toBeVisible();
-  await page.getByRole("tab",{name:"Public chat"}).click();await expect.poll(async()=>{const r=await check();return r.visible&&r.history>=95;}).toBe(true);
+  await page.getByRole("tab",{name:"General"}).click();await expect.poll(async()=>{const r=await check();return r.visible&&r.history>=95;}).toBe(true);
  }finally{await context.close();}
 });
 
@@ -338,9 +322,65 @@ test("mobile feedback is optional, private, and receives a success acknowledgeme
   await dialog.getByRole("button",{name:"Send feedback"}).click();
   await expect(page.getByRole("dialog",{name:"Thanks for your feedback!"})).toBeVisible();
   await page.getByRole("button",{name:"Back to the café"}).click();
-  await expect(page.getByRole("textbox",{name:"Chat message"})).toBeVisible();
+  await expect(page.getByRole("combobox",{name:"Chat message"})).toBeVisible();
   await expect(page.getByRole("log")).not.toContainText("A little more room for games");
  }finally{await context.close();}
+});
+
+test("mentions and the opt-in 18+ channel work without mixing drafts or histories",async({browser})=>{
+ const desktop=await browser.newContext({viewport:{width:1200,height:850}});
+ const mobile=await browser.newContext({viewport:{width:320,height:640},isMobile:true,hasTouch:true});
+ const a=await desktop.newPage(),b=await mobile.newPage();
+ try{
+  for(const [page,name] of [[a,"Alice"],[b,"Bob Two"]] as const){
+   await page.goto("/lounge");
+   await page.getByLabel("Display name (optional)").fill(name);
+   await page.getByLabel("I am 18 or older.").check();await page.getByLabel(/I accept the/).check();
+   await page.getByRole("dialog").getByRole("button",{name:"Enter the lounge"}).click();
+   await expect(page.getByText("Live",{exact:true})).toBeVisible();
+  }
+  const inputA=a.getByRole("combobox",{name:"Chat message"}),inputB=b.getByRole("combobox",{name:"Chat message"});
+  await inputA.fill("Hello @Bo");
+  await a.getByRole("listbox",{name:"People to mention"}).getByRole("option",{name:"Bob Two"}).click();
+  await expect(inputA).toHaveValue("Hello @Bob Two ");
+  await inputA.fill("Hello @Bob Two!");await inputA.press("Enter");
+  await expect(b.getByText("Alice mentioned you",{exact:true})).toBeVisible();
+  await expect(b.locator("article.mentioned-you").filter({hasText:"Hello @Bob Two!"})).toBeVisible();
+
+  await b.getByRole("tab",{name:"18+ chat"}).click();
+  await expect(b.getByRole("dialog",{name:"18+ chat"})).toBeVisible();
+  await b.getByRole("button",{name:"Cancel",exact:true}).click();
+  await expect(b.getByRole("region",{name:"General chat"})).toBeVisible();
+  await b.getByRole("tab",{name:"18+ chat"}).click();
+  await b.getByRole("button",{name:/I’m 18 or older/}).click();
+  await expect(b.getByRole("region",{name:"18+ chat"})).toBeVisible();
+  await expect(b.getByRole("log",{name:"Chat history"})).not.toContainText("Hello @Bob Two!");
+  await inputB.fill("18+ channel test");await inputB.press("Enter");
+  await expect(b.getByText("18+ channel test",{exact:true})).toBeVisible();
+  await expect(a.getByRole("log",{name:"Chat history"})).not.toContainText("18+ channel test");
+
+  await inputA.fill("Draft for general");
+  await a.getByRole("tab",{name:"18+ chat"}).click();
+  await a.getByRole("button",{name:/I’m 18 or older/}).click();
+  await expect(a.getByText("18+ channel test",{exact:true})).toBeVisible();
+  await expect(inputA).toHaveValue("");await inputA.fill("Draft for adult chat");
+  await a.getByRole("tab",{name:"General"}).click();
+  await expect(inputA).toHaveValue("Draft for general");
+  await a.getByRole("tab",{name:"18+ chat"}).click();
+  await expect(inputA).toHaveValue("Draft for adult chat");
+
+  await b.getByRole("tab",{name:"General"}).click();
+  await inputB.focus();await inputB.fill("@Ali");
+  await pageResizeAndCheck();
+  async function pageResizeAndCheck(){
+   await b.setViewportSize({width:320,height:380});
+   await expect(b.locator(".lounge-shell")).toHaveAttribute("data-keyboard","open");
+   await expect(b.getByRole("listbox",{name:"People to mention"})).toBeVisible();
+   await b.getByRole("option",{name:"Alice"}).click();
+   await expect(inputB).toHaveValue("@Alice ");
+   expect(await b.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  }
+ }finally{await desktop.close();await mobile.close();}
 });
 
 test("two guests play chess across desktop and mobile while the chat stays available",async({browser})=>{
@@ -357,20 +397,18 @@ test("two guests play chess across desktop and mobile while the chat stays avail
    await page.getByRole("button",{name:/Enter the lounge/}).click();
    await expect(page.getByText("Live",{exact:true})).toBeVisible();
   }
-  await a.getByRole("tab",{name:"Chess",exact:true}).click();
   await a.getByRole("button",{name:"Play chess"}).click();
   await expect(a.getByText("Waiting for someone to join…")).toBeVisible();
   await b.getByRole("button",{name:/wants to play chess/}).click();
   await b.getByRole("button",{name:"Join game"}).click();
   await expect(a.getByText("Your move.",{exact:true})).toBeVisible();
-  await c.getByRole("tab",{name:"Chess",exact:true}).click();
   await expect(c.getByText("Two people are playing. You’re watching.")).toBeVisible();
   const boardA=a.getByRole("group",{name:"Chess board"}),boardB=b.getByRole("group",{name:"Chess board"});
   await boardA.getByRole("button",{name:"White pawn on e2"}).click();
   await boardA.getByRole("button",{name:/Empty square on e4/}).click();
   await expect(boardB.getByRole("button",{name:"White pawn on e4"})).toBeVisible();
   await expect(c.getByRole("group",{name:"Chess board"}).getByRole("button",{name:"White pawn on e4"})).toBeDisabled();
-  await a.getByRole("textbox",{name:"Chat message"}).fill("Good game!");
+  await a.getByRole("combobox",{name:"Chat message"}).fill("Good game!");
   await a.getByRole("button",{name:"Send",exact:true}).click();
   await b.getByRole("navigation",{name:"Room navigation"}).getByRole("button",{name:"Chat"}).click();
   await expect(b.getByText("Good game!",{exact:true})).toBeVisible();
@@ -384,6 +422,6 @@ test("two guests play chess across desktop and mobile while the chat stays avail
   await b.getByRole("button",{name:"Resign"}).click();
   await expect(a.getByText("White wins by resignation.")).toBeVisible();
   await b.getByRole("navigation",{name:"Room navigation"}).getByRole("button",{name:"Chat"}).click();
-  await expect(b.getByRole("textbox",{name:"Chat message"})).toBeVisible();
+  await expect(b.getByRole("combobox",{name:"Chat message"})).toBeVisible();
  }finally{await desktop.close();await mobile.close();await spectator.close();}
 });

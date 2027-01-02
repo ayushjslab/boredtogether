@@ -1,5 +1,5 @@
 import { Pool } from "pg";
-import type { Guest, Message, Placement, World } from "../lib/protocol";
+import type { ChatChannel, Guest, Message, Placement, World } from "../lib/protocol";
 import type { SocialStore, SocialEdge, PrivateMessage } from "../lib/social";
 import { PRIVATE_RETENTION } from "../lib/social";
 import { utcDay } from "../lib/protocol";
@@ -24,7 +24,7 @@ export interface Store extends SocialStore {
   blocks(id: string): Promise<string[]>;
   block(id: string, target: string): Promise<void>;
   unblock(id: string, target: string): Promise<void>;
-  messages(): Promise<Message[]>;
+  messages(channel?:ChatChannel): Promise<Message[]>;
   message(m: Message): Promise<void>;
   removeMessage(id: string): Promise<void>;
   react(m: Message): Promise<void>;
@@ -75,7 +75,7 @@ export class MemoryStore implements Store {
   async banned(id: string) { return (this.bans.get(id) ?? 0) > Date.now(); }
   async ban(id: string, until: number) { this.bans.set(id, until); }
   async visit(id: string, day: string) { this.visits.add(day + id); const c=this.guests.get(id)?.country; if(c)this.visitCountries.set(day+id,c); else this.visitCountries.delete(day+id); }
-  async messages() { return this.msgs.filter(m => m.created > Date.now() - 86400000).slice(-100); }
+  async messages(channel?:ChatChannel) { return this.msgs.filter(m => m.created > Date.now() - 86400000 && (!channel||(m.channel??"general")===channel)).slice(-100); }
   async message(m: Message) { this.msgs.push(m); }
   async removeMessage(id: string) { this.msgs = this.msgs.filter(m=>m.id!==id); }
   async react(m: Message) { const i = this.msgs.findIndex(x => x.id === m.id); if (i >= 0) this.msgs[i] = structuredClone(m); }
@@ -136,11 +136,11 @@ export class PgStore implements Store {
   async banned(id: string) { const r = await this.pool.query("SELECT banned_until > now() AS banned FROM guests WHERE id=$1", [id]); return !!r.rows[0]?.banned; }
   async ban(id: string, until: number) { await this.pool.query("UPDATE guests SET banned_until=$2 WHERE id=$1", [id,new Date(until)]); }
   async visit(id: string, day: string) { await this.pool.query("INSERT INTO visits(guest_id,day,country) SELECT id,$2,country FROM guests WHERE id=$1 ON CONFLICT(guest_id,day) DO UPDATE SET country=EXCLUDED.country", [id,day]); }
-  async messages(): Promise<Message[]> {
-    const r = await this.pool.query("SELECT * FROM messages WHERE created_at > now()-interval '24 hours' ORDER BY created_at DESC LIMIT 100");
-    return r.rows.reverse().map(v => ({id:v.id,author:v.author,text:v.body,replyTo:v.reply_to,created:+v.created_at,reactions:v.reactions}));
+  async messages(channel?:ChatChannel): Promise<Message[]> {
+    const r = await this.pool.query("SELECT * FROM messages WHERE created_at > now()-interval '24 hours' AND ($1::text IS NULL OR channel=$1) ORDER BY created_at DESC LIMIT 100",[channel??null]);
+    return r.rows.reverse().map(v => ({id:v.id,author:v.author,text:v.body,replyTo:v.reply_to,created:+v.created_at,reactions:v.reactions,mentions:v.mentions??[],channel:v.channel??"general"}));
   }
-  async message(m: Message) { await this.pool.query("INSERT INTO messages(id,guest_id,author,body,reply_to,created_at,reactions) VALUES($1,$2,$3,$4,$5,$6,$7)", [m.id,m.author.id,JSON.stringify(m.author),m.text,m.replyTo,new Date(m.created),JSON.stringify(m.reactions)]); }
+  async message(m: Message) { await this.pool.query("INSERT INTO messages(id,guest_id,author,body,reply_to,created_at,reactions,mentions,channel) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)", [m.id,m.author.id,JSON.stringify(m.author),m.text,m.replyTo,new Date(m.created),JSON.stringify(m.reactions),JSON.stringify(m.mentions??[]),m.channel??"general"]); }
   async removeMessage(id: string) { await this.pool.query("DELETE FROM messages WHERE id=$1", [id]); }
   async react(m: Message) { await this.pool.query("UPDATE messages SET reactions=$2 WHERE id=$1", [m.id,JSON.stringify(m.reactions)]); }
   async report(r: Report) { await this.pool.query("INSERT INTO reports(id,reporter_id,message_id,target_id,reason,evidence) VALUES($1,$2,$3,$4,$5,$6)", [r.id,r.reporter,r.messageId,r.target,r.reason,JSON.stringify(r.evidence)]); }
