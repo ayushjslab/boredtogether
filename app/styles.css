@@ -497,7 +497,7 @@ input:not([type=checkbox]),select,textarea{border:1px solid #cfc1b2;border-radiu
  .lounge-shell{padding:22px clamp(20px,3vw,46px)}
  .lounge-heading{margin-bottom:16px}.lounge-heading h1{font-size:39px;margin:0}
  .lounge-layout{grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:22px}
- .chat-panel{height:clamp(480px,calc(100dvh - 120px),870px);padding:14px 16px;top:12px;min-width:0}
+ .chat-panel{height:clamp(340px,calc(100dvh - 180px),870px);padding:14px 16px;top:12px;min-width:0}
  .scene-tools{margin:12px 0}.chat-title h2{font-size:18px;letter-spacing:-.02em}
 }
 .chat-panel{border-color:#d8cbbd;box-shadow:0 3px 0 #e7dbcc}

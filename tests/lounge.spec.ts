@@ -15,6 +15,16 @@ test("desktop and mobile guests share chat, votes and daily world",async({browse
    await expect(p.getByText("Live",{exact:true})).toBeVisible();
   }
   await expect(a.getByText("2 / 40 here")).toBeVisible();
+  // The composer must fit on the initial desktop screen without scrolling.
+  for(const size of [{width:1440,height:900},{width:1024,height:600}]){
+   await a.setViewportSize(size);
+   await expect.poll(()=>a.evaluate(()=>{
+    const box=document.querySelector("#chat-message")!.getBoundingClientRect();
+    return box.top>=0&&box.bottom<=window.innerHeight&&document.documentElement.scrollWidth<=window.innerWidth;
+   })).toBe(true);
+  }
+  await a.setViewportSize({width:1440,height:900});
+
   await a.getByRole("textbox",{name:"Chat message"}).fill("Hello from desktop");
   await a.getByRole("button",{name:"Send",exact:true}).click();
   await expect(b.getByText("Hello from desktop")).toBeVisible();
