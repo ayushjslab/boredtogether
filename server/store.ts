@@ -3,6 +3,8 @@ import type { Guest, Message, Placement, World } from "../lib/protocol";
 import type { SocialStore, SocialEdge, PrivateMessage } from "../lib/social";
 import { PRIVATE_RETENTION } from "../lib/social";
 import { utcDay } from "../lib/protocol";
+export type Feedback = { id: string; text: string; created: number };
+export const FEEDBACK_RETENTION = 90 * 86400000;
 export type Note = { id: string; guest: string; text: string; status: string; created: number };
 export type Report = { id: string; reporter: string; target: string; messageId: string; reason: string; evidence: Message; created: number; status: string };
 export interface Store extends SocialStore {
@@ -14,6 +16,8 @@ export interface Store extends SocialStore {
   ban(id: string, until: number): Promise<void>;
   visit(id: string, day: string): Promise<void>;
   addTime(id: string, day: string, seconds: number): Promise<void>;
+  addFeedback(f: Feedback): Promise<void>;
+  feedback(): Promise<Feedback[]>;
   addNote(n: Note): Promise<void>;
   notes(status: string): Promise<Note[]>;
   reviewNote(id: string, status: string): Promise<void>;
@@ -57,6 +61,9 @@ export class MemoryStore implements Store {
   private worlds = new Map<string, Array<Placement & { guest: string }>>(); private archives = new Set<string>();
   private results: number[] = []; private notesList: Note[] = []; private seconds = new Map<string,number>();
   async addTime(_id: string, day: string, seconds: number) { this.seconds.set(day,(this.seconds.get(day) || 0)+seconds); }
+  private feedbackList: Feedback[] = [];
+  async addFeedback(f: Feedback) { this.feedbackList.push(f); }
+  async feedback() { return this.feedbackList.filter(f=>f.created>Date.now()-FEEDBACK_RETENTION).slice(-200).reverse(); }
   async addNote(n: Note) { this.notesList.push(n); }
   async notes(status: string) { return this.notesList.filter(n=>n.status===status && n.created>Date.now()-7*86400000).slice(-100).reverse(); }
   async reviewNote(id: string, status: string) { const n=this.notesList.find(n=>n.id===id); if(n) n.status=status; } private blocked = new Map<string, Set<string>>();
@@ -90,7 +97,7 @@ export class MemoryStore implements Store {
     for(const [k,c] of this.visitCountries) if(k.startsWith(day)) counts.set(c,(counts.get(c)||0)+1);
     const countries=[...counts].filter(([,n])=>n>=5).map(([code,visitors])=>({code,visitors}));
     return { countries, visitors: [...this.visits].filter(v => v.startsWith(day)).length, contributions: (this.worlds.get(day) ?? []).length, activities: this.results.filter(t => utcDay(t) === day).length, seconds:this.seconds.get(day) || 0 }; }
-  async prune() { for(const [id,m] of this.dms)if(m.created<Date.now()-PRIVATE_RETENTION)this.dms.delete(id); this.msgs = this.msgs.filter(m => m.created > Date.now() - 86400000); this.rs = this.rs.filter(r => r.created > Date.now() - 30 * 86400000); }
+  async prune() { this.feedbackList=this.feedbackList.filter(f=>f.created>Date.now()-FEEDBACK_RETENTION); for(const [id,m] of this.dms)if(m.created<Date.now()-PRIVATE_RETENTION)this.dms.delete(id); this.msgs = this.msgs.filter(m => m.created > Date.now() - 86400000); this.rs = this.rs.filter(r => r.created > Date.now() - 30 * 86400000); }
   async close() {}
 }
 export class PgStore implements Store {
@@ -110,6 +117,8 @@ export class PgStore implements Store {
 
   constructor(url: string) { this.pool = new Pool({ connectionString: url, max: 10 }); }
   async addTime(id: string, day: string, seconds: number) { await this.pool.query("UPDATE visits SET seconds=seconds+$3 WHERE guest_id=$1 AND day=$2",[id,day,seconds]); }
+  async addFeedback(f: Feedback) { await this.pool.query("INSERT INTO feedback(id,body,created_at) VALUES($1,$2,$3)",[f.id,f.text,new Date(f.created)]); }
+  async feedback(): Promise<Feedback[]> { const r=await this.pool.query("SELECT id,body,created_at FROM feedback WHERE created_at > now()-interval '90 days' ORDER BY created_at DESC LIMIT 200");return r.rows.map(v=>({id:v.id,text:v.body,created:+v.created_at})); }
   async addNote(n: Note) { await this.pool.query("INSERT INTO guest_notes(id,guest_id,body,status,created_at) VALUES($1,$2,$3,$4,$5)",[n.id,n.guest,n.text,n.status,new Date(n.created)]); }
   async notes(status: string): Promise<Note[]> {
     const r=await this.pool.query("SELECT * FROM guest_notes WHERE status=$1 AND created_at>now()-interval '7 days' ORDER BY created_at DESC LIMIT 100",[status]);
@@ -178,6 +187,7 @@ export class PgStore implements Store {
     };
   }
   async prune() {
+    await this.pool.query("DELETE FROM feedback WHERE created_at < now()-interval '90 days'");
     await this.pool.query("DELETE FROM private_messages WHERE created<$1",[Date.now()-PRIVATE_RETENTION]);
     await this.pool.query("DELETE FROM messages WHERE created_at < now()-interval '24 hours'");
     await this.pool.query("DELETE FROM reports WHERE created_at < now()-interval '30 days'");

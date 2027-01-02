@@ -17,6 +17,7 @@ import { PixelAvatar } from "./Pixel";
 import { WorldGrid } from "./WorldGrid";
 import { GameShelf } from "./GameShelf";
 import { MiniGame } from "./MiniGame";
+import { Feedback } from "./Feedback";
 export function Lounge() {
  const [guest,setGuest]=useState<Guest|null>(null), [loaded,setLoaded]=useState(false), [consent,setConsent]=useState(false);
  const [room,setRoom]=useState<RoomState|null>(null), [status,setStatus]=useState("Connecting"), [notice,setNotice]=useState("");
@@ -40,6 +41,7 @@ export function Lounge() {
  const profileDialog=useRef<HTMLDialogElement>(null), reportDialog=useRef<HTMLDialogElement>(null);
  const [reportTarget,setReportTarget]=useState<{id:string;name:string}|null>(null), [reportReason,setReportReason]=useState(""), [reportError,setReportError]=useState(""), [reportBusy,setReportBusy]=useState(false);
  const [profileOpen,setProfileOpen]=useState(false), [name,setName]=useState(""), [avatar,setAvatar]=useState<Avatar>("peach"), [mood,setMood]=useState("");
+ const [feedbackOpen,setFeedbackOpen]=useState(false);
  const [topic,setTopic]=useState(""), [note,setNote]=useState("");
  const [tab,setTab]=useState<"activity"|"world"|"topics"|"guestbook">("activity");
  const scroll=useRef<HTMLDivElement>(null), nearBottom=useRef(true), lastMessage=useRef("");
@@ -227,7 +229,7 @@ export function Lounge() {
    <section className="chat-panel" aria-label={chatTab==="public"?"Public chat":"Friends and private chat"}>
     <div className="chat-switch" role="tablist" aria-label="Chat conversations"><button role="tab" aria-selected={chatTab==="public"} onClick={()=>setChatTab("public")}>Public chat</button><button role="tab" aria-selected={chatTab==="friends"} onClick={()=>openFriends()}>Friends {friendUnread&&chatTab!=="friends"&&<i className="nav-dot"/>}</button></div>
     {chatTab==="friends"?<Friends guest={guest} version={socialVersion} translation={translation} onBack={()=>setChatTab("public")} onChange={socialChanged} people={room?.people??[]} blocked={blocked} focus={focusContact} social={social}/>:<>
-    <div className="chat-title"><h2>Public chat</h2><span className="live-count"><i className={connected ? "live-dot" : "live-dot offline"}/>{connected ? "Live" : status==="Connecting" ? "Joining…" : "Offline"}</span></div>
+    <div className="chat-title"><h2 className="sr-only">Public chat</h2><button className="feedback-trigger" onClick={()=>setFeedbackOpen(true)}>What should we improve?</button><span className="live-count"><i className={connected ? "live-dot" : "live-dot offline"}/>{connected ? "Live" : status==="Connecting" ? "Joining…" : "Offline"}</span></div>
     <p className="chat-disclaimer">Messages are visible to everyone in the lounge.</p><TranslationSetting enabled={translation} onChange={toggleTranslation}/>
     {room?.activity&&!room.activity.result&&<button className="activity-invite" onClick={()=>{setTab("activity");setMobileView("activities");requestAnimationFrame(()=>document.getElementById("room-activities")?.scrollIntoView({block:"nearest"}));}}><span>✦ {room.activity.title}</span><strong>View game →</strong></button>}
     {quiet&&<div className="chat-starters">
@@ -281,9 +283,11 @@ export function Lounge() {
    <label>Country (optional, aggregate only)<select value={country} onChange={e=>setCountry(e.target.value)}><option value="">Prefer not to say</option>
     {countryCodes.map(c=><option key={c} value={c}>{new Intl.DisplayNames(["en"],{type:"region"}).of(c) || c}</option>)}</select></label>
    {blocked.length>0&&<details className="blocked-list"><summary>Blocked guests ({blocked.length})</summary><ul>{blocked.map(id=><li key={id}><span>{room?.people.find(p=>p.id===id)?.name || "Previous guest · "+id.slice(-6)}</span><button className="secondary" disabled={!connected} onClick={()=>changeBlock(id,true)}>Unblock</button></li>)}</ul></details>}
+   <button type="button" className="feedback-trigger" onClick={()=>{setProfileOpen(false);setFeedbackOpen(true);}}>Share feedback</button>
    <button className="primary wide" disabled={!connected} onClick={()=>action(a=>socket.current!.emit("avatar:update",{name,avatar,mood,country},r=>{if(r.ok){setProfileOpen(false);setGuest(g=>g?{...g,name,avatar,mood,country}:g);}a(r);}))}>Save guest</button>
    {notice&&<p role="status" className="error">{notice}</p>}
   </dialog>}
+  {feedbackOpen&&<Feedback connected={connected} onClose={()=>setFeedbackOpen(false)} onSubmit={(text,ack)=>{const s=socket.current;if(!s?.connected){ack({ok:false,error:"Reconnect to send your feedback."});return;}s.emit("feedback:submit",text,ack);}}/>}
   {reportTarget&&<dialog ref={reportDialog} className="profile-modal report-dialog" aria-labelledby="report-title" onCancel={event=>{if(reportBusy)event.preventDefault();else setReportTarget(null);}}>
    <div className="dialog-head"><h2 id="report-title">Report a message</h2><button className="icon-button" aria-label="Close report" disabled={reportBusy} onClick={()=>setReportTarget(null)}>×</button></div>
    <p>Reporting {reportTarget.name}'s message sends it to the café moderator for review.</p>

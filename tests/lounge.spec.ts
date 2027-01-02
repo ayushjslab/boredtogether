@@ -319,3 +319,26 @@ test("embedded Android browser restores chat after stale keyboard viewport and k
   await page.getByRole("tab",{name:"Public chat"}).click();await expect.poll(async()=>{const r=await check();return r.visible&&r.history>=95;}).toBe(true);
  }finally{await context.close();}
 });
+
+test("mobile feedback is optional, private, and receives a success acknowledgement",async({browser})=>{
+ const context=await browser.newContext({viewport:{width:320,height:640},isMobile:true,hasTouch:true});
+ const page=await context.newPage();
+ try{
+  await page.goto("/");
+  await page.getByRole("button",{name:/Let's be bored together/}).click();
+  await page.getByLabel("I am 18 or older.").check();
+  await page.getByLabel(/I accept the/).check();
+  await page.getByRole("button",{name:/Enter the lounge/}).click();
+  await expect(page.getByText("Live",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"What should we improve?"}).click();
+  const dialog=page.getByRole("dialog",{name:"What should we improve?"});
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("button",{name:"Send feedback"})).toBeDisabled();
+  await dialog.getByLabel("Your suggestion").fill("A little more room for games");
+  await dialog.getByRole("button",{name:"Send feedback"}).click();
+  await expect(page.getByRole("dialog",{name:"Thanks for your feedback!"})).toBeVisible();
+  await page.getByRole("button",{name:"Back to the café"}).click();
+  await expect(page.getByRole("textbox",{name:"Chat message"})).toBeVisible();
+  await expect(page.getByRole("log")).not.toContainText("A little more room for games");
+ }finally{await context.close();}
+});

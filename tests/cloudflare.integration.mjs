@@ -81,6 +81,14 @@ try{
   const removal={method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"remove-message",id:sample.id})};
   assert.equal((await mf.dispatchFetch(origin+"/api/admin/action",removal)).status,401);
   const admin={Authorization:"Bearer "+"test-admin-secret-local-only-".repeat(2)};
+  assert.equal((await emit(a,"feedback:submit","Add more café plants")).ok,true);
+  assert.equal((await emit(a,"feedback:submit","x".repeat(501))).ok,false);
+  assert.equal((await mf.dispatchFetch(origin+"/api/admin/feedback")).status,401);
+  const suggestions=await (await mf.dispatchFetch(origin+"/api/admin/feedback",{headers:admin})).json();
+  assert.equal(suggestions.feedback.length,1);
+  assert.equal(suggestions.feedback[0].text,"Add more café plants");
+  assert.deepEqual(Object.keys(suggestions.feedback[0]).sort(),["created","id","text"]);
+  assert.ok(!JSON.stringify(b.state).includes("Add more café plants"));
   assert.equal((await mf.dispatchFetch(origin+"/api/admin/action",{...removal,headers:{...removal.headers,...admin}})).status,200);
   await wait(()=>!a.state.messages.some(m=>m.id===sample.id)&&!b.state.messages.some(m=>m.id===sample.id));
   const reports=await (await mf.dispatchFetch(origin+"/api/admin/reports",{headers:admin})).json();
@@ -105,6 +113,8 @@ try{
   a.ws.close();b.ws.close();
   await mf.dispose();
   mf=makeRuntime();await mf.ready;
+  const persisted=await (await mf.dispatchFetch(origin+"/api/admin/feedback",{headers:admin})).json();
+  assert.ok(persisted.feedback.some(f=>f.text==="Add more café plants"));
   const again=await guest(c);
   assert.equal(again.id,a.id);assert(again.state.messages.some(m=>m.text==="hello from Cloudflare"));assert.equal(again.state.world.placements.length,1);assert.equal(again.state.world.contributed,true);
   assert.ok(!again.state.messages.some(m=>m.text==="moderation sample"));

@@ -1,7 +1,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Guest, Message, Placement, World } from "../lib/protocol";
 import { PRIVATE_RETENTION, type SocialEdge, type PrivateMessage } from "../lib/social";
-import type { Store, Report, Note } from "../server/store";
+import type { Store, Report, Note, Feedback } from "../server/store";
 
 export class SqliteStore implements Store {
   constructor(private sql: SqlStorage) {
@@ -11,6 +11,8 @@ export class SqliteStore implements Store {
     CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, created INTEGER NOT NULL, body TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS visits_day_country ON visits(day,country);
     CREATE INDEX IF NOT EXISTS messages_created ON messages(created);
+    CREATE TABLE IF NOT EXISTS feedback (id TEXT PRIMARY KEY, created INTEGER NOT NULL, text TEXT NOT NULL CHECK(length(text) BETWEEN 1 AND 500));
+    CREATE INDEX IF NOT EXISTS feedback_created ON feedback(created);
     CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, status TEXT NOT NULL, created INTEGER NOT NULL, body TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS notes_created ON notes(created);
     CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, status TEXT NOT NULL, created INTEGER NOT NULL, body TEXT NOT NULL);
@@ -57,6 +59,8 @@ export class SqliteStore implements Store {
   async message(m:Message) { this.sql.exec("INSERT INTO messages VALUES(?,?,?)",m.id,m.created,JSON.stringify(m)); }
   async removeMessage(id:string) { this.sql.exec("DELETE FROM messages WHERE id=?",id); }
   async react(m:Message) { this.sql.exec("UPDATE messages SET body=? WHERE id=?",JSON.stringify(m),m.id); }
+  async addFeedback(f:Feedback) { this.sql.exec("INSERT INTO feedback VALUES(?,?,?)",f.id,f.created,f.text); }
+  async feedback() { return this.records<Feedback>("SELECT id,created,text FROM feedback WHERE created>? ORDER BY created DESC LIMIT 200",Date.now()-90*86400000); }
   async addNote(n:Note) { this.sql.exec("INSERT INTO notes VALUES(?,?,?,?)",n.id,n.status,n.created,JSON.stringify(n)); }
   async notes(status:string) { return this.rows<Note>("SELECT body FROM notes WHERE status=? AND created>? ORDER BY created DESC LIMIT 100",status,Date.now()-7*86400000).map(n=>({...n,status})); }
   async reviewNote(id:string,status:string) { this.sql.exec("UPDATE notes SET status=? WHERE id=?",status,id); }
@@ -82,6 +86,7 @@ export class SqliteStore implements Store {
     this.sql.exec("DELETE FROM private_messages WHERE created<?",now-PRIVATE_RETENTION);
     this.sql.exec("DELETE FROM messages WHERE created<?",now-86400000);
     this.sql.exec("DELETE FROM reports WHERE created<?",now-30*86400000);
+    this.sql.exec("DELETE FROM feedback WHERE created<?",now-90*86400000);
     this.sql.exec("DELETE FROM notes WHERE created<?",now-7*86400000);
   }
   async close() {}

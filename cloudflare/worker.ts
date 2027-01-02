@@ -130,6 +130,7 @@ export class LoungeRoom {
       if(path.startsWith("/api/admin/")){
         if(!this.rate.allow("admin:"+clientIP(req),60,60000))return json({error:"Too many requests"},429);
         if(!adminOK(req,this.env.ADMIN_TOKEN))return json({error:"Unauthorized"},401);
+        if(method==="GET"&&path==="/api/admin/feedback")return json({feedback:await this.store.feedback()});
         if(method==="GET"&&path==="/api/admin/notes")return json({notes:await this.store.notes("pending")});
         if(method==="GET"&&path==="/api/admin/reports")return json({reports:await this.store.reports()});
         if(method==="POST"&&path==="/api/admin/action"){

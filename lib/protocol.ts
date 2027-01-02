@@ -27,6 +27,7 @@ export type Topic = { id: string; text: string; votes: number; voted: boolean };
 export type RoomState = { capacity: number; environment: "day" | "night"; notes: {id:string;text:string}[]; topics: Topic[]; blocked: string[]; people: Person[]; messages: Message[]; bored: { votes: number; required: number; voted: boolean; cooldownUntil: number; preferred?: ActivityType; preferences?: Partial<Record<ActivityType,number>> }; activity: Activity | null; world: World; nextEvent: number | null };
 export type Ack = (result: { ok: boolean; error?: string }) => void;
 export interface ClientEvents {
+  "feedback:submit": (text: string, ack: Ack) => void;
   "note:submit": (text: string, ack: Ack) => void;
   "topic:submit": (text: string, ack: Ack) => void;
   "topic:vote": (id: string, ack: Ack) => void;

@@ -132,6 +132,9 @@ function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
       catch (e) { ack({ok:false,error:e instanceof Error && /^(Reply unavailable|Please avoid repeating messages|Message violates community rules|Message unavailable|Guest unavailable|Seat occupied|Interaction unavailable|Voting is unavailable right now|No activity to join|Action unavailable|Solo activity unavailable|You already contributed today or that square is occupied|Please keep topics safe and link-free|Topic already on the wall|The topic wall is full for now|Topic unavailable|Your username is permanent\.)$/.test(e.message) ? e.message : "Action failed"}); }
     }).catch(()=>ack({ok:false,error:"Action failed"}));
   }
+  socket.on("feedback:submit",(text,ack)=>guarded("feedback",3,86400000,z.string().trim().min(5).max(500),text,ack,async t=>{
+    await store.addFeedback({id:randomUUID(),text:t,created:Date.now()});
+  }));
   socket.on("note:submit",(text,ack)=>guarded("note",2,86400000,z.string().trim().min(5).max(240),text,ack,async t=>{
     if (/https?:\/\/|\b(?:kill yourself|kys)\b/i.test(t)) throw new Error("Please keep topics safe and link-free");
     await store.addNote({id:randomUUID(),guest:id,text:t,status:"pending",created:Date.now()});

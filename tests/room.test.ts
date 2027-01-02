@@ -51,6 +51,16 @@ test("live room synchronizes independent guests and enforces actions",{timeout:1
   assert.equal((await emit(a.s,"note:submit","A note for tomorrow")).ok,true);
   const unauth=await fetch(base+"/api/admin/notes");assert.equal(unauth.status,401);
   const headers={Authorization:"Bearer "+"admin-test-".repeat(5),"Content-Type":"application/json"};
+  assert.equal((await emit(a.s,"feedback:submit","Make the café more colorful")).ok,true);
+  assert.equal((await emit(a.s,"feedback:submit"," ")).ok,false);
+  assert.equal((await emit(a.s,"feedback:submit","x".repeat(501))).ok,false);
+  assert.equal((await emit(a.s,"feedback:submit","Another suggestion")).ok,false);
+  assert.equal((await fetch(base+"/api/admin/feedback")).status,401);
+  const feedback=await fetch(base+"/api/admin/feedback",{headers}).then(r=>r.json()) as {feedback:{id:string;text:string;created:number}[]};
+  assert.equal(feedback.feedback.length,1);
+  assert.equal(feedback.feedback[0].text,"Make the café more colorful");
+  assert.deepEqual(Object.keys(feedback.feedback[0]).sort(),["created","id","text"]);
+  assert.ok(!JSON.stringify(b.state).includes("Make the café more colorful"));
   const unauthorizedRemoval=await fetch(base+"/api/admin/action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"remove-message",id:msg.id})});assert.equal(unauthorizedRemoval.status,401);
   const removal=await fetch(base+"/api/admin/action",{method:"POST",headers,body:JSON.stringify({action:"remove-message",id:msg.id})});assert.equal(removal.status,200);
   await wait(()=>!a.state.messages.some((m:any)=>m.id===msg.id)&&!b.state.messages.some((m:any)=>m.id===msg.id));

@@ -132,6 +132,10 @@ const http = createServer(async (req,res) => {
       res.writeHead(200,{"Content-Type":"image/svg+xml","Cache-Control":day < utcDay() ? "public, max-age=86400" : "no-store","Content-Security-Policy":"default-src 'none'; sandbox"});
       return res.end(worldSvg(w.placements,day));
     }
+    if (url.pathname === "/api/admin/feedback" && req.method === "GET") {
+      if (!adminOK(req)) return json(res,401,{error:"Unauthorized"});
+      return json(res,200,{feedback:await store.feedback()});
+    }
     if (url.pathname === "/api/admin/notes" && req.method === "GET") {
       if (!adminOK(req)) return json(res,401,{error:"Unauthorized"});
       return json(res,200,{notes:await store.notes("pending")});
