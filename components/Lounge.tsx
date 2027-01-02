@@ -18,6 +18,7 @@ import { WorldGrid } from "./WorldGrid";
 import { GameShelf } from "./GameShelf";
 import { MiniGame } from "./MiniGame";
 import { Feedback } from "./Feedback";
+import { ChessTable } from "./ChessTable";
 export function Lounge() {
  const [guest,setGuest]=useState<Guest|null>(null), [loaded,setLoaded]=useState(false), [consent,setConsent]=useState(false);
  const [room,setRoom]=useState<RoomState|null>(null), [status,setStatus]=useState("Connecting"), [notice,setNotice]=useState("");
@@ -43,7 +44,7 @@ export function Lounge() {
  const [profileOpen,setProfileOpen]=useState(false), [name,setName]=useState(""), [avatar,setAvatar]=useState<Avatar>("peach"), [mood,setMood]=useState("");
  const [feedbackOpen,setFeedbackOpen]=useState(false);
  const [topic,setTopic]=useState(""), [note,setNote]=useState("");
- const [tab,setTab]=useState<"activity"|"world"|"topics"|"guestbook">("activity");
+ const [tab,setTab]=useState<"activity"|"chess"|"world"|"topics"|"guestbook">("activity");
  const scroll=useRef<HTMLDivElement>(null), nearBottom=useRef(true), lastMessage=useRef("");
  useKeepChatBottom(scroll,nearBottom,!!guest&&mobileView==="chat"&&chatTab==="public");
  const noticeTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
@@ -186,11 +187,15 @@ export function Lounge() {
     </details>
     <div className="panel-tabs" role="tablist" aria-label="Room panels">
      <button role="tab" aria-selected={tab==="activity"} onClick={()=>setTab("activity")}>Activities</button>
+     <button role="tab" aria-selected={tab==="chess"} onClick={()=>setTab("chess")}>Chess</button>
      <button role="tab" aria-selected={tab==="world"} onClick={()=>setTab("world")}>Daily world</button>
      <button role="tab" aria-selected={tab==="topics"} onClick={()=>setTab("topics")}>Topic wall</button>
      <button role="tab" aria-selected={tab==="guestbook"} onClick={()=>setTab("guestbook")}>Guestbook</button>
     </div>
-    {tab==="activity" ? <section className="activity-panel" id="room-activities">
+    {tab==="chess" ? <ChessTable game={room?.chess??null} connected={connected} now={now}
+      onJoin={ack=>{const s=socket.current;if(!s?.connected){ack({ok:false,error:"Reconnect to play."});return;}s.emit("chess:join",ack);}}
+      onLeave={ack=>{const s=socket.current;if(!s?.connected){ack({ok:false,error:"Reconnect to continue."});return;}s.emit("chess:leave",ack);}}
+      onMove={(move,ack)=>{const s=socket.current;if(!s?.connected){ack({ok:false,error:"Reconnect to move."});return;}s.emit("chess:move",move,ack);}}/> : tab==="activity" ? <section className="activity-panel" id="room-activities">
      <div className="bored-row"><div><h2>I'm bored</h2>
       <p>{room?.people.length===1?"Play solo, or invite someone.":(room?.bored.votes || 0)+" / "+(room?.bored.required || 2)+" votes to start something."}</p>
       <progress value={room?.bored.votes || 0} max={room?.bored.required || 2} aria-label="Votes to start a game"/></div>
@@ -230,6 +235,7 @@ export function Lounge() {
     {chatTab==="friends"?<Friends guest={guest} version={socialVersion} translation={translation} onBack={()=>setChatTab("public")} onChange={socialChanged} people={room?.people??[]} blocked={blocked} focus={focusContact} social={social}/>:<>
     <div className="chat-title"><h2 className="sr-only">Public chat</h2><button className="feedback-trigger" onClick={()=>setFeedbackOpen(true)}>What should we improve?</button><span className="live-count"><i className={connected ? "live-dot" : "live-dot offline"}/>{connected ? "Live" : status==="Connecting" ? "Joining…" : "Offline"}</span></div>
     <p className="chat-disclaimer">Messages are visible to everyone in the lounge.</p><TranslationSetting enabled={translation} onChange={toggleTranslation}/>
+    {room?.chess?.status==="waiting"&&!room.chess.me&&room.chess.white?.connected&&room.chess.white.name!=="Blocked guest"&&<button className="activity-invite" onClick={()=>{setTab("chess");setMobileView("activities");requestAnimationFrame(()=>document.getElementById("chess-table")?.scrollIntoView({block:"nearest"}));}}><span>♟ {room.chess.white.name} wants to play chess</span><strong>Join →</strong></button>}
     {room?.activity&&!room.activity.result&&<button className="activity-invite" onClick={()=>{setTab("activity");setMobileView("activities");requestAnimationFrame(()=>document.getElementById("room-activities")?.scrollIntoView({block:"nearest"}));}}><span>✦ {room.activity.title}</span><strong>View game →</strong></button>}
     {quiet&&<div className="chat-starters">
      <button onClick={suggestTopic} disabled={!!draft.trim()} title="Fill your draft with a conversation starter">✦ Topic idea</button>

@@ -342,3 +342,48 @@ test("mobile feedback is optional, private, and receives a success acknowledgeme
   await expect(page.getByRole("log")).not.toContainText("A little more room for games");
  }finally{await context.close();}
 });
+
+test("two guests play chess across desktop and mobile while the chat stays available",async({browser})=>{
+ const desktop=await browser.newContext({viewport:{width:1440,height:900}});
+ const mobile=await browser.newContext({viewport:{width:320,height:640},isMobile:true,hasTouch:true});
+ const spectator=await browser.newContext({viewport:{width:1024,height:768}});
+ const a=await desktop.newPage(),b=await mobile.newPage(),c=await spectator.newPage();
+ try{
+  for(const page of [a,b,c]){
+   await page.goto("/");
+   await page.getByRole("button",{name:/Let's be bored together/}).click();
+   await page.getByLabel("I am 18 or older.").check();
+   await page.getByLabel(/I accept the/).check();
+   await page.getByRole("button",{name:/Enter the lounge/}).click();
+   await expect(page.getByText("Live",{exact:true})).toBeVisible();
+  }
+  await a.getByRole("tab",{name:"Chess",exact:true}).click();
+  await a.getByRole("button",{name:"Play chess"}).click();
+  await expect(a.getByText("Waiting for someone to join…")).toBeVisible();
+  await b.getByRole("button",{name:/wants to play chess/}).click();
+  await b.getByRole("button",{name:"Join game"}).click();
+  await expect(a.getByText("Your move.",{exact:true})).toBeVisible();
+  await c.getByRole("tab",{name:"Chess",exact:true}).click();
+  await expect(c.getByText("Two people are playing. You’re watching.")).toBeVisible();
+  const boardA=a.getByRole("group",{name:"Chess board"}),boardB=b.getByRole("group",{name:"Chess board"});
+  await boardA.getByRole("button",{name:"White pawn on e2"}).click();
+  await boardA.getByRole("button",{name:/Empty square on e4/}).click();
+  await expect(boardB.getByRole("button",{name:"White pawn on e4"})).toBeVisible();
+  await expect(c.getByRole("group",{name:"Chess board"}).getByRole("button",{name:"White pawn on e4"})).toBeDisabled();
+  await a.getByRole("textbox",{name:"Chat message"}).fill("Good game!");
+  await a.getByRole("button",{name:"Send",exact:true}).click();
+  await b.getByRole("navigation",{name:"Room navigation"}).getByRole("button",{name:"Chat"}).click();
+  await expect(b.getByText("Good game!",{exact:true})).toBeVisible();
+  await b.getByRole("navigation",{name:"Room navigation"}).getByRole("button",{name:"Activities"}).click();
+  await boardB.getByRole("button",{name:"Black pawn on e7"}).click();
+  await boardB.getByRole("button",{name:/Empty square on e5/}).click();
+  await expect(boardA.getByRole("button",{name:"Black pawn on e5"})).toBeVisible();
+  const widths=await b.evaluate(()=>({scroll:document.documentElement.scrollWidth,viewport:window.innerWidth}));
+  expect(widths.scroll).toBeLessThanOrEqual(widths.viewport);
+  b.once("dialog",dialog=>dialog.accept());
+  await b.getByRole("button",{name:"Resign"}).click();
+  await expect(a.getByText("White wins by resignation.")).toBeVisible();
+  await b.getByRole("navigation",{name:"Room navigation"}).getByRole("button",{name:"Chat"}).click();
+  await expect(b.getByRole("textbox",{name:"Chat message"})).toBeVisible();
+ }finally{await desktop.close();await mobile.close();await spectator.close();}
+});

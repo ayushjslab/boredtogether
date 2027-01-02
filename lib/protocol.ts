@@ -24,7 +24,22 @@ export type MiniGameView =
 export type ActivityType = "mystery-button" | "crowd-control" | "collective-world" | "room-mystery" | "great-divide" | MiniGameType;
 export type Activity = { id: string; type: ActivityType; starts: number; ends: number; title: string; description: string; options: string[]; counts: number[]; selected?: number; joined: boolean; result?: string; step?: number; position?: number; crowd?: { level: number; key: boolean; escaped: boolean; feedback: string; roundEnds: number }; placementsRemaining?: number; placements?: Placement[]; clues?: string[]; revealed?: boolean; votesVisible: boolean; effect?: number; mini?: MiniGameView; participants?: number };
 export type Topic = { id: string; text: string; votes: number; voted: boolean };
-export type RoomState = { capacity: number; environment: "day" | "night"; notes: {id:string;text:string}[]; topics: Topic[]; blocked: string[]; people: Person[]; messages: Message[]; bored: { votes: number; required: number; voted: boolean; cooldownUntil: number; preferred?: ActivityType; preferences?: Partial<Record<ActivityType,number>> }; activity: Activity | null; world: World; nextEvent: number | null };
+export type ChessColor = "w" | "b";
+export type ChessView = {
+  id: string;
+  fen: string;
+  status: "waiting" | "playing" | "finished";
+  white: {name:string; connected:boolean} | null;
+  black: {name:string; connected:boolean} | null;
+  me: ChessColor | null;
+  turn: ChessColor;
+  check: boolean;
+  lastMove?: {from:string; to:string};
+  result?: string;
+  endsAt?: number;
+  reconnectUntil?: number;
+};
+export type RoomState = { capacity: number; environment: "day" | "night"; notes: {id:string;text:string}[]; topics: Topic[]; blocked: string[]; people: Person[]; messages: Message[]; bored: { votes: number; required: number; voted: boolean; cooldownUntil: number; preferred?: ActivityType; preferences?: Partial<Record<ActivityType,number>> }; activity: Activity | null; chess: ChessView | null; world: World; nextEvent: number | null };
 export type Ack = (result: { ok: boolean; error?: string }) => void;
 export interface ClientEvents {
   "feedback:submit": (text: string, ack: Ack) => void;
@@ -46,6 +61,9 @@ export interface ClientEvents {
   "bored:choose": (type: ActivityType, ack: Ack) => void;
   "activity:join": (ack: Ack) => void;
   "activity:action": (data: { option?: number; activityId?: string; round?: number; x?: number; y?: number; type?: WorldObject }, ack: Ack) => void;
+  "chess:join": (ack: Ack) => void;
+  "chess:leave": (ack: Ack) => void;
+  "chess:move": (data: {gameId:string; from:string; to:string; promotion?:"q"|"r"|"b"|"n"}, ack: Ack) => void;
   "world:contribute": (data: Placement, ack: Ack) => void;
 }
 export interface ServerEvents {

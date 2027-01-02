@@ -6,6 +6,7 @@ import type { Store } from "./store";
 import { RateLimiter } from "./rate";
 import {availableNickname} from "../lib/nicknames";
 import { ActivityEngine, definitions } from "./activities";
+import { ChessTable } from "./chess";
 
 export interface RoomPeer {
   connected: boolean;
@@ -18,6 +19,7 @@ export interface RoomPeer {
 export async function createRoom(store: Store, config: {capacity: number; cooldown: number; eventHour?: string; eventActivity?: string}, rate = new RateLimiter()) {
 const {capacity, cooldown} = config;
 const engine = new ActivityEngine(cooldown);
+const chess = new ChessTable();
 const scheduledType = config.eventActivity || "great-divide";
 if (!Object.hasOwn(definitions, scheduledType)) throw new Error("Invalid EVENT_ACTIVITY");
 await store.archive(utcDay());
@@ -76,6 +78,7 @@ function publishState() {
       messages: member.blocks.size ? recent.filter(m => !member.blocks.has(m.author.id)) : recent,
       bored: { votes: engine.voteCount(), required, voted: engine.voting(id), cooldownUntil: engine.cooldownUntil, preferred:engine.preference(id), preferences:engine.preferenceCounts() },
       activity: engine.view(id, now),
+      chess: chess.view(id,member.blocks),
       world: {...currentWorld,contributed:worldContributors.has(id)},
       nextEvent
     };
@@ -108,6 +111,7 @@ function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
   if (members.size >= capacity && !members.has(id)) { socket.emit("room:notice", ROOM_FULL); socket.disconnect(true); return; }
   const previous = members.get(id);
   members.set(id,member);
+  chess.reconnect(id,Date.now());
   if (previous) {
     typingUntil.delete(id);
     void enqueue(() => accountTime(id, previous, member.accounted)).catch(() => {});
@@ -129,7 +133,7 @@ function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
         return ack({ok:false,error:"Session unavailable"});
       }
       try { await fn(parsed.data); ack({ok:true}); broadcast(); }
-      catch (e) { ack({ok:false,error:e instanceof Error && /^(Reply unavailable|Please avoid repeating messages|Message violates community rules|Message unavailable|Guest unavailable|Seat occupied|Interaction unavailable|Voting is unavailable right now|No activity to join|Action unavailable|Solo activity unavailable|You already contributed today or that square is occupied|Please keep topics safe and link-free|Topic already on the wall|The topic wall is full for now|Topic unavailable|Your username is permanent\.)$/.test(e.message) ? e.message : "Action failed"}); }
+      catch (e) { ack({ok:false,error:e instanceof Error && /^(Reply unavailable|Please avoid repeating messages|Message violates community rules|Message unavailable|Guest unavailable|Seat occupied|Interaction unavailable|Voting is unavailable right now|No activity to join|Action unavailable|Solo activity unavailable|Chess seat unavailable|Illegal move|Chess game unavailable|You already contributed today or that square is occupied|Please keep topics safe and link-free|Topic already on the wall|The topic wall is full for now|Topic unavailable|Your username is permanent\.)$/.test(e.message) ? e.message : "Action failed"}); }
     }).catch(()=>ack({ok:false,error:"Action failed"}));
   }
   socket.on("feedback:submit",(text,ack)=>guarded("feedback",3,86400000,z.string().trim().min(5).max(500),text,ack,async t=>{
@@ -173,6 +177,7 @@ function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
   socket.on("user:block",(target,ack)=>guarded("block",10,60000,idSchema,target,ack,async t=>{
     if (t===id || !await store.guest(t)) throw new Error("Guest unavailable");
     await store.block(id,t); member.blocks.add(t); const [a,b]=id<t?[id,t]:[t,id]; await store.deleteEdge(a,b); notifySocial([id,t]);
+    chess.block(id,t,Date.now());
   }));
   socket.on("user:unblock",(target,ack)=>guarded("block",10,60000,idSchema,target,ack,async t=>{
     await store.unblock(id,t); member.blocks.delete(t); notifySocial([id,t]);
@@ -219,6 +224,17 @@ function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
       engine.join(id);
     });
   });
+  socket.on("chess:join",ack=>guarded("chess-join",6,10000,z.undefined(),undefined,ack,()=>{
+    if(!chess.join(member.person,Date.now(),other=>!member.blocks.has(other)&&!members.get(other)?.blocks.has(id)))throw new Error("Chess seat unavailable");
+  }));
+  socket.on("chess:leave",ack=>guarded("chess-leave",6,10000,z.undefined(),undefined,ack,()=>{
+    if(!chess.leave(id,Date.now()))throw new Error("Chess game unavailable");
+  }));
+  socket.on("chess:move",(data,ack)=>guarded("chess-move",30,10000,z.object({
+    gameId:idSchema, from:z.string().regex(/^[a-h][1-8]$/), to:z.string().regex(/^[a-h][1-8]$/), promotion:z.enum(["q","r","b","n"]).optional()
+  }),data,ack,d=>{
+    if(!chess.move(id,d,Date.now()))throw new Error("Illegal move");
+  }));
   socket.on("world:contribute",(data,ack)=>guarded("world",4,60000,placementSchema,data,ack,async p=>{
     const today=utcDay();
     if(currentWorld.date!==today) await refreshWorld(today);
@@ -232,6 +248,7 @@ function connect(socket: RoomPeer, guest: Guest, blocks: string[]) {
     members.delete(id);
     typingUntil.delete(id);
     engine.leave(id);
+    chess.disconnect(id,disconnectedAt);
     void enqueue(() => accountTime(id, member, disconnectedAt)).catch(() => {});
     broadcast();
   });
@@ -241,6 +258,7 @@ let day = utcDay(), hour = new Date().getUTCHours(), lastMaintenance = 0, schedu
 function tick() {
   return enqueue(async()=>{
     const now=Date.now(); let changed=false;
+    if(chess.tick(now))changed=true;
     if (new Date(now).getUTCHours()!==hour) { hour=new Date(now).getUTCHours(); changed=true; }
     for (const [id,m] of members) {
       if (now-m.accounted >= 60000) await accountTime(id,m,now);
@@ -270,7 +288,7 @@ function tick() {
 function notifySocial(ids:string[]) {for(const id of new Set(ids))members.get(id)?.socket.emit("social:changed");}
 return {
   active, connect, tick, enqueue, nicknameFor, notifySocial,
-  async refreshBlocks(id:string) {const m=members.get(id);if(m){m.blocks=new Set(await store.blocks(id));broadcast();}},
+  async refreshBlocks(id:string) {const m=members.get(id);if(m){m.blocks=new Set(await store.blocks(id));const opponent=chess.opponent(id);if(opponent&&m.blocks.has(opponent))chess.block(id,opponent,Date.now());broadcast();}},
   memberCount: () => members.size,
   available: (id?: string | null) => members.size < capacity || (!!id && members.has(id)),
   hasMember: (id: string) => members.has(id),

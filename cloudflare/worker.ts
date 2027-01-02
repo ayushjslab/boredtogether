@@ -73,7 +73,7 @@ class WorkerPeer implements RoomPeer {
       if(!msg||typeof msg.event!=="string"||!Array.isArray(msg.args)||msg.args.length>1)return;
       if(msg.event==="disconnect")return;
       const handler=this.handlers.get(msg.event);if(!handler)return;
-      const noData=["presence:heartbeat","bored:toggle","activity:join"].includes(msg.event);
+      const noData=["presence:heartbeat","bored:toggle","activity:join","chess:join","chess:leave"].includes(msg.event);
       if(msg.args.length!==(noData?0:1))return;
       if(msg.event==="presence:heartbeat"||msg.event==="chat:typing") {handler(...msg.args);return;}
       if(typeof msg.id!=="number"||!Number.isSafeInteger(msg.id)||msg.id<0)return;
